@@ -40,3 +40,14 @@
 - Rationale: restart the project cleanly without losing prior work.
 - Verification: legacy references are labeled and excluded from the new package's runtime imports.
 - Related: `reference/legacy/`, `docs/engineering/architecture.md`
+
+### PRJ-004 — Document every derived value
+
+- Status: active
+- Added: 2026-10-18T17:50:00+05:30
+- Source: user project brief and clarification, 2026-10-18
+- Applies to: every computed output field and metric
+- Rule: each derived value must have an authoritative methodology record covering its formula or algorithm, input fields and units, timeframe and lookback/window, alignment/as-of behavior, parameters, missing-data behavior, output units, provenance/version, a worked example or fixture, and interpretation limits. Downstream output must identify the applicable method version or reference. Undocumented derived values must not be emitted.
+- Rationale: downstream users need to inspect and reason from how each observation was produced.
+- Verification: every output field maps to a metric-methodology entry and a reproducible calculation check.
+- Related: `docs/metrics/README.md`, `docs/engineering/roadmap.md`

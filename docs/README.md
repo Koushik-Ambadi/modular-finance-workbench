@@ -9,9 +9,10 @@ This index points to the current owners of project facts. Legacy snapshots are e
 | Roadmap and gates | [`engineering/roadmap.md`](engineering/roadmap.md) | Active and future work | Gate state or sequencing changes |
 | Project rules | [`project-rules.md`](project-rules.md) | Durable instructions for this project | Explicit project instruction changes |
 | Decisions | [`decisions/`](decisions/) | Binding choices and rationale | A consequential choice is accepted or superseded |
+| Metric methodology | [`metrics/README.md`](metrics/README.md) | Formula, units, inputs, windows, assumptions, provenance, and interpretation boundaries for every emitted value | A metric is proposed, changed, or retired |
 | Daily history | [`history/daily/`](history/daily/) | Append-only session evidence | Material work event or handoff |
 | Legacy evidence | [`../reference/legacy/`](../reference/legacy/) | Read-only historical prototype material | A source snapshot is added or corrected |
-| Skills workflow | [`../tools/skills/`](../tools/skills/) | Reusable workflow dependency, maintained in the sibling `skills` repository and pinned here as a Git submodule | Skills reference changes |
+| Skills workflow | [`../skills/`](../skills/) | Reusable workflow dependency, maintained in the sibling `skills` repository and pinned here as a Git submodule | Skills reference changes |
 
 ## Module coverage
 
