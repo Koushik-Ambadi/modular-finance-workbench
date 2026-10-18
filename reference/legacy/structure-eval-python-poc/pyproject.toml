@@ -1,0 +1,29 @@
+# path: pyproject.toml
+
+[project]
+name = "structure-eval"
+version = "0.1.0"
+description = "Structure Strength Evaluation Engine"
+requires-python = ">=3.12"
+
+[tool.black]
+line-length = 100
+target-version = ["py312"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "N"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = [
+    "integration: tests requiring external services"
+]
+
+[tool.mypy]
+python_version = "3.12"
+strict = false

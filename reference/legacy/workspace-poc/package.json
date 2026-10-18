@@ -1,0 +1,16 @@
+{
+  "name": "structure-eval-engine",
+  "version": "0.1.0",
+  "description": "Manual market structure evaluation engine for trendlines, levels, and channels.",
+  "type": "module",
+  "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

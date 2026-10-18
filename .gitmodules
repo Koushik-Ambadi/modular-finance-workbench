@@ -1,0 +1,3 @@
+[submodule "tools/skills"]
+	path = tools/skills
+	url = https://github.com/Koushik-Ambadi/skills.git

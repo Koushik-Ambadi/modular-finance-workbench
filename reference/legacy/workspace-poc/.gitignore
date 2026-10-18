@@ -1,0 +1,7 @@
+myenv/
+*.pyc
+*.pyo
+__pycache__/
+*.csv
+*.excel
+*.db
