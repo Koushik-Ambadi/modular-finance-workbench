@@ -10,7 +10,7 @@ The reusable `skills` repository is an independently evolving project. Its proje
 
 ## Decision
 
-Track `tools/skills/` as a Git submodule pointing to `https://github.com/Koushik-Ambadi/skills.git`. Keep `D:\skills` as the sibling development checkout. Make reusable skill changes in that sibling project, commit them there, then deliberately advance the engine's submodule pointer when the updated revision should be used here.
+Track `skills/` as a Git submodule pointing to `https://github.com/Koushik-Ambadi/skills.git`. Keep `D:\skills` as the sibling development checkout when available. Make reusable skill changes in that independent project, review them there, then deliberately advance the engine's submodule pointer when the updated revision should be used here.
 
 ## Alternatives considered
 
@@ -22,7 +22,7 @@ Track `tools/skills/` as a Git submodule pointing to `https://github.com/Koushik
 
 - Fresh engine checkouts must initialize submodules (`git submodule update --init --recursive`).
 - The engine records the exact skills revision used; changes to skills remain a separate commit in the skills repository.
-- Local sibling commits can be fetched into `tools/skills` for development, but remote clones can only obtain revisions reachable from the configured remote unless the submodule commit is published.
+- The engine pins shared guidance to a specific revision. Skills revisions should be fetched from the configured remote before project work; reusable skill changes require user review under the shared maintenance process.
 
 ## Reconsider when
 

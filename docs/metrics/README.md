@@ -2,7 +2,7 @@
 
 Status: living
 Created: 2026-10-18
-Last reviewed: 2026-10-18
+Last reviewed: 2026-10-19
 Update trigger: a metric or derived output field is proposed, implemented, changed, or retired.
 Source of truth for: how each emitted value is calculated and what it can support.
 Does not own: a downstream trade decision or recommendation.
@@ -38,6 +38,14 @@ These are candidate observations for the first S/R slice, not yet approved formu
 
 No single weighted strength score or categorical trade decision is part of this contract.
 
+## Proposed first method
+
+The prior-bar Wilder ATR zone proposal is recorded in
+[`ADR-0004`](../decisions/0004-proposed-sr-zone-calibration.md). It is not yet
+approved, and no code may emit values from it until the method is accepted and
+this document contains the complete ATR initialization, warm-up, and worked
+example.
+
 ## Open method questions
 
-G0 must settle zone-width calibration without look-ahead, touch episode de-duplication, reaction windows, breakout/acceptance semantics, volume baseline, reference target/invalidity inputs, and exact benchmark-relative calculation. Until then, the list above is descriptive only.
+G0 must settle zone-width calibration, touch episode de-duplication, reaction windows, breakout/acceptance semantics, volume baseline, reference target/invalidity inputs, and exact benchmark-relative calculation. Until then, the list above is descriptive only.

@@ -1,10 +1,14 @@
 # Market Structure Evidence Engine
 
-A personal analysis engine that measures how OHLCV price data behaves around user-supplied market structures. It returns traceable observations and metrics for a downstream decision process; it does not make trade decisions.
+> **Status:** planning foundation. No new-engine market-analysis behavior is
+> implemented or verified yet.
 
-## Current status
-
-Project foundation and scope are being established. The previous prototypes are retained under [`reference/legacy/`](reference/legacy/). No production analysis API has been selected or implemented yet.
+The engine will measure how a supplied market structure relates to declared
+OHLCV data and return traceable observations for downstream decision-making.
+It does not issue trade decisions or recommendations. See
+[`docs/README.md`](docs/README.md) for authoritative project records and
+[`reference/legacy/`](reference/legacy/) for non-authoritative prototype
+material.
 
 ## Boundary
 
@@ -12,7 +16,7 @@ Project foundation and scope are being established. The previous prototypes are 
 - **Output:** versioned, machine-readable observations with units, time windows, and calculation provenance.
 - **Out of scope for this layer:** structure scanning, macro/news context, portfolio management, trade recommendations, and automated execution.
 
-See [`docs/README.md`](docs/README.md) for authoritative project records and [`docs/engineering/roadmap.md`](docs/engineering/roadmap.md) for the active planning gate.
+See [`docs/README.md`](docs/README.md) for authoritative project records and [`docs/roadmap.md`](docs/roadmap.md) for the active planning gate.
 
 ## Legacy references
 
