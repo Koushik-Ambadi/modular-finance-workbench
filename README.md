@@ -1,14 +1,15 @@
 # Market Structure Evidence Engine
 
-> **Status:** planning foundation. No new-engine market-analysis behavior is
-> implemented or verified yet.
+> **Status:** first local calculation path under development. This is not a
+> production market-analysis service and does not make trading decisions.
 
 The engine will measure how a supplied market structure relates to declared
 OHLCV data and return traceable observations for downstream decision-making.
 It does not issue trade decisions or recommendations. See
 [`docs/README.md`](docs/README.md) for authoritative project records and
 [`reference/legacy/`](reference/legacy/) for non-authoritative prototype
-material.
+material. The recovered design discussion is archived under
+[`reference/discussions/`](reference/discussions/).
 
 ## Boundary
 
@@ -17,6 +18,14 @@ material.
 - **Out of scope for this layer:** structure scanning, macro/news context, portfolio management, trade recommendations, and automated execution.
 
 See [`docs/README.md`](docs/README.md) for authoritative project records and [`docs/roadmap.md`](docs/roadmap.md) for the active planning gate.
+
+## Development
+
+The first calculation package uses only Python's standard library at runtime.
+Install the local package in editable mode with `python -m pip install -e .`.
+The public Python entry point is `market_structure_evidence_engine.analyze`;
+the current input and output objects are documented in
+[`src/market_structure_evidence_engine/README.md`](src/market_structure_evidence_engine/README.md).
 
 ## Legacy references
 

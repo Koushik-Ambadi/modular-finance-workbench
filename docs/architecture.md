@@ -2,14 +2,14 @@
 
 Status: living
 Created: 2026-10-18
-Last reviewed: 2026-10-19
+Last reviewed: 2026-10-21
 Update trigger: a component boundary, data flow, or dependency changes.
 Source of truth for: current system boundaries.
 Does not own: metric definitions, output field details, or binding rationale (see decisions and future contracts).
 
 ## Current system
 
-The new engine has not been implemented. Its intended boundary is a standalone evaluator that receives declared structures and OHLCV data and returns observations. Data acquisition, request validation, structure-zone derivation, metric evaluation, and result serialization should be separate responsibilities where they have independent change or replacement needs. The first end-to-end slice will be a local Python package; no provider adapter is required to prove the calculation path.
+The initial in-memory calculation package exists under `src/market_structure_evidence_engine/`; it is not yet runtime-verified. Its boundary is a standalone evaluator that receives declared structures and OHLCV data and returns observations. Data acquisition, request validation, zone calibration, interaction-episode detection, candle morphology, contextual evidence, and result serialization are separated where they have independent change or replacement needs. The first end-to-end slice does not require a provider adapter.
 
 Expected conceptual flow:
 
@@ -29,7 +29,7 @@ structure definitions + OHLCV bars
         versioned output + derivation references
 ```
 
-This is a planning model, not an implemented architecture. No web service, dashboard, scanner, portfolio service, or trading decision logic exists in the new project.
+The code currently implements only the in-memory primary-timeframe S/R path and raw candle anatomy. No web service, dashboard, scanner, portfolio service, provider adapter, or trading decision logic exists in the new project.
 
 ## Analysis request shape (agreed direction)
 
@@ -37,7 +37,9 @@ An analysis request identifies the instrument, a supplied structure, a date wind
 
 For risk/reward-style observations, the latest close in the declared series is the default reference entry, with its timestamp included. Such output describes a hypothetical scenario for downstream review, not an executable fill or a trade recommendation. A user-supplied benchmark is required for relative-strength comparisons in the initial scope.
 
-Support and resistance are evaluated as zones. The user supplies the structure identity/anchor and the engine derives a zone width from declared evidence and a documented method. The width, derivation inputs, and as-of behavior must be exposed. A prior-bar ATR calibration is proposed in [ADR-0004](decisions/0004-proposed-sr-zone-calibration.md), but is not accepted yet.
+Support and resistance are evaluated as zones. The user supplies the structure identity and exact anchor (resistance from a selected high; support from a selected low). The initial zone uses configurable prior-bar ATR period and multiplier, with baseline 14 and 0.5. Optional nested widths expose sensitivity. Interaction episodes, approaches, closes beyond the zone, candle anatomy, and contextual measures remain separate evidence fields. See [ADR-0004](decisions/0004-proposed-sr-zone-calibration.md), [ADR-0005](decisions/0005-structure-interaction-evidence-scope.md), and the versioned metric owners.
+
+For a selected primary interval such as daily candles, lower-timeframe candles may later provide a distinct intrabar view when session-aligned. Their events and counts are not merged into the primary-timeframe observations. Each as-of report must exclude lower-timeframe bars that had not completed at its observation time.
 
 ## Legacy material
 
@@ -45,7 +47,7 @@ Two prototypes are kept under `reference/legacy/`. They are evidence for behavio
 
 ## Intended maturity
 
-Planning foundation. No analysis capability has been verified in the new project. Scope includes an internal/personal-use baseline; scalability is an architectural quality goal, not a reason to introduce distributed infrastructure before a working local flow exists.
+Prototype. The initial calculation path is authored but not executed or verified. Scope is an internal/personal-use baseline; scalability is an architectural quality goal, not a reason to introduce distributed infrastructure before local behavior is stable.
 
 ## Technology and conventions
 
@@ -54,3 +56,11 @@ Planning foundation. No analysis capability has been verified in the new project
 - Keep timeframes and metric provenance explicit in input and output contracts.
 - Follow canonical records and naming in [`docs/README.md`](README.md).
 - The project pins reusable development guidance as the `skills/` Git submodule; this is not a runtime dependency.
+
+## Planned analysis boundaries
+
+- **Zone calibration:** configurable ATR parameters around the exact supplied anchor.
+- **Interaction evidence:** episode grouping and near-approach reporting, separated from outcome observations.
+- **Candle morphology:** raw OHLC-derived measures first; versioned pattern labels only after thresholds and context rules are specified.
+- **Historical context:** preserve raw reactions; recency and change summaries do not replace episode evidence.
+- **External context:** volume, liquidity, sector, index, and market-cap observations remain separate from zone width unless later evidence supports a different method.

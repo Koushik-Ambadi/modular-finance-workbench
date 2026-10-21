@@ -26,18 +26,19 @@ The project is a measurement layer before a trade decision. Downstream consumers
 
 ## Open questions before implementation
 
-- Which input anchor(s) identify the structure whose zone width is derived?
-- What evidence/window determines zone width, and how is look-ahead prevented? A width inferred from the full evaluated interval could make earlier touch counts depend on future bars.
 - Are targets and invalidation levels user-supplied, inferred from nearby structures, or both? Risk/reward must name its assumptions and cannot imply that a target is recommended.
-- How are touch episodes separated, and which reaction horizons are returned?
-- How is breakout acceptance distinguished from a transient close outside a zone?
 - Which relative-strength measure, benchmark timeframe, and alignment rules apply?
 - If a requested secondary timeframe has incomplete coverage, is that view omitted with a reason or returned as insufficient data?
+- Near-approach threshold, reaction horizon, maximum favorable/adverse excursion, minimum meaningful exit, and gap semantics remain open in [S/R methods](../metrics/sr-zones-and-interactions.md).
+- Intrabar alignment requires a declared session calendar/timezone and missing-bar policy before implementation uses lower-timeframe candles to enrich a parent bar.
+- ATR warm-up can use explicitly supplied pre-roll bars, excluded from the analysis window and evidence counts. The evaluator must not silently extend a requested history window; missing pre-roll can leave initial zone observations unavailable.
+- Candidate recency decay and behavior-change comparisons remain open; retain raw episodes and report age before choosing a weighted summary.
+- Candle pattern names and context thresholds remain open; raw candle anatomy is specified separately.
 
 ## Consequences
 
 - Metric definitions are a first-class, versioned project artifact in `docs/metrics/`.
-- Zone width and derived measures must disclose their calibration window and inputs.
+- Zone width and derived measures must disclose their calibration inputs, as-of behavior, configuration, and method version.
 - Multi-timeframe output remains partitioned by timeframe.
 - Risk/reward-style values are scenario measurements grounded in the reference close and explicit target/invalidity assumptions.
 

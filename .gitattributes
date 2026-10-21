@@ -1,0 +1,3 @@
+# Preserve source conversation archives byte-for-byte; whitespace is authored
+# by the export and must not be normalized or reformatted.
+reference/discussions/*.html -text -whitespace

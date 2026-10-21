@@ -14,6 +14,7 @@ links each current project fact to its owner.
 | Evidence | [`evidence.md`](evidence.md) | Technical and responsibility evidence index | Material evidence changes |
 | Project rules | [`project-rules.md`](project-rules.md) | Durable local instructions | Explicit project rule changes |
 | Metrics | [`metrics/README.md`](metrics/README.md) | Formula and interpretation authority for emitted values | A metric is proposed or changed |
+| Saved discussions | [`../reference/discussions/`](../reference/discussions/) | Immutable source conversations; current facts are extracted into decisions and methodology | A project discussion is imported or corrected |
 | Daily history | [`history/daily/`](history/daily/) | Timestamped work and stop/resume evidence | Material work event |
 | Milestones | [`history/milestones.md`](history/milestones.md) | Verified outcome chronology | A gate completes |
 | Legacy evidence | [`../reference/legacy/`](../reference/legacy/) | Read-only prototype material | A snapshot is added or corrected |
@@ -23,7 +24,7 @@ links each current project fact to its owner.
 
 | Responsibility | Local record | Code entry points | Upstream | Downstream | State | Last verified |
 |---|---|---|---|---|---|---|
-| Analysis request and OHLCV contract | Not yet implemented; Gate G1 | None | User request and supplied bars | Evaluation | Planned | 2026-10-19 |
-| Structure geometry and evidence evaluation | Not yet implemented; Gate G1 | None | Analysis contract | Evidence result | Planned | 2026-10-19 |
-| Evidence result contract | Not yet implemented; Gate G1 | None | Evaluation | Downstream decision context | Planned | 2026-10-19 |
+| Analysis request and OHLCV contract | [`src/market_structure_evidence_engine/README.md`](../src/market_structure_evidence_engine/README.md) | `models.AnalysisRequest`, `models.OHLCVBar` | User-supplied bars and structure | Evaluation | Implemented; unverified | 2026-10-21 |
+| Structure geometry and evidence evaluation | [`src/market_structure_evidence_engine/README.md`](../src/market_structure_evidence_engine/README.md) | `evaluation.analyze`, `calculations.atr.wilder_atr` | Analysis request | Evidence result | Implemented; unverified | 2026-10-21 |
+| Candle morphology and result serialization | [`src/market_structure_evidence_engine/README.md`](../src/market_structure_evidence_engine/README.md) | `calculations.candles.candle_morphology`, `AnalysisResult.to_dict` | OHLC bars and evidence result | Downstream consumer | Implemented; unverified | 2026-10-21 |
 | Market-data adapters | Deferred; local OHLCV first | None | Provider or user file | Analysis contract | Deferred | 2026-10-19 |

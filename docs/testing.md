@@ -1,7 +1,8 @@
 # Testing and verification
 
-Status: living. The project has no active analysis implementation yet, so no
-behavioral test suite or passing checks are claimed.
+Status: living. The initial calculation package is authored. No behavioral
+test suite has been added and no checks have been run for this implementation;
+therefore no passing behavior is claimed.
 
 ## Strategy
 
@@ -16,5 +17,6 @@ behavioral test suite or passing checks are claimed.
 
 ## Current checks
 
-No code checks have been run for the new engine. The current work is project
-contract and documentation preparation only.
+No code checks have been run for the new engine at this checkpoint. The
+calculation package and its method documentation require verification before
+the G1 gate can be considered complete.
