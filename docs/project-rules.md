@@ -51,3 +51,14 @@
 - Rationale: downstream users need to inspect and reason from how each observation was produced.
 - Verification: every output field maps to a metric-methodology entry and a reproducible calculation check.
 - Related: `docs/metrics/README.md`, `docs/roadmap.md`
+
+### PRJ-005 — Reuse market data with explicit provenance
+
+- Status: active
+- Added: 2026-10-21T11:27:09+05:30
+- Source: project-owner clarification, 2026-10-21
+- Applies to: API/local-file ingestion, stored OHLCV, timeframe transformations, and evidence provenance
+- Rule: free API and local-file sources normalize into a source-independent OHLCV contract. Reuse stored bars across compatible analyses, but compatibility, source identity, coverage, price-adjustment convention, and freshness must be explicit. Do not silently reuse stale/incomplete data or lose source/transformation provenance.
+- Rationale: repeated structure/timeframe requests should reuse the same known series and be reproducible.
+- Verification: review data-store selection and output provenance against `docs/data-ingestion.md` and ADR-0006.
+- Related: `docs/data-ingestion.md`, `docs/architecture.md`, `docs/roadmap.md`

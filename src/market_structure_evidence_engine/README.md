@@ -4,14 +4,16 @@
 
 - Project index: [`docs/README.md`](../../docs/README.md)
 - Architecture: [`docs/architecture.md`](../../docs/architecture.md)
+- Planned data boundary: [`docs/data-ingestion.md`](../../docs/data-ingestion.md)
 - Entry point: [`__init__.py`](__init__.py) exports `analyze` and input/output
   value objects.
 - Upstream: caller-supplied `AnalysisRequest` with chronological OHLCV bars,
   warm-up bars, horizontal anchor, timeframe, and zone configurations.
 - Downstream: immutable `AnalysisResult`; `to_dict()` returns a
   JSON-compatible mapping.
-- Decisions: [ADR-0004](../../docs/decisions/0004-proposed-sr-zone-calibration.md)
-  and [ADR-0005](../../docs/decisions/0005-structure-interaction-evidence-scope.md).
+- Decisions: [ADR-0004](../../docs/decisions/0004-proposed-sr-zone-calibration.md),
+  [ADR-0005](../../docs/decisions/0005-structure-interaction-evidence-scope.md),
+  and [ADR-0006](../../docs/decisions/0006-market-data-sources-and-reuse.md).
 - Methods: [S/R zones and interaction episodes](../../docs/metrics/sr-zones-and-interactions.md),
   [candle morphology](../../docs/metrics/candle-morphology.md).
 - Verification: [`docs/testing.md`](../../docs/testing.md).
@@ -20,19 +22,25 @@
 
 ## Responsibility and maturity
 
-This package calculates descriptive evidence for a single user-supplied
-horizontal support or resistance structure from in-memory OHLCV. It owns input
-invariants, Wilder ATR, zone observations, continuous interaction episodes,
-basic candle anatomy, and JSON-compatible result conversion.
+The current package calculates descriptive evidence for a single user-supplied
+horizontal support or resistance structure from in-memory OHLCV. The intended
+standalone core grows to include free-API/local-file ingestion, reusable stored
+bars, candle/timeframe normalization, and a wider catalog of touch, reaction,
+volume, candle, momentum, volatility, and benchmark observations. Each emitted
+field remains separate and method-versioned; the package does not choose a
+trade or combine evidence into a single strength score.
 
 Status: initial implementation; not yet runtime-verified.
 Module ID: `primary-sr-evidence`
 Intended maturity: prototype
 Update trigger: a request/result contract or calculation behavior changes.
 
-It does not fetch or repair market data, discover structures, calculate candle
-pattern labels, infer near approaches, apply recency decay, combine timeframe
-evidence, evaluate targets, or make trade decisions.
+It currently does not fetch/read/store data, build or transform candle series,
+discover structures, calculate touch outcome/reaction metrics, volume
+baselines, candle-pattern labels, momentum, volatility, benchmark-relative
+evidence, apply recency decay, combine timeframe evidence, evaluate scenario
+levels, or make trade decisions. Planned data behavior and open compatibility
+rules are in `docs/data-ingestion.md`.
 
 ## Contract
 

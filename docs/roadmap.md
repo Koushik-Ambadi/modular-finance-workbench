@@ -16,24 +16,25 @@ Source of truth for: planned sequencing and acceptance gates.
 - Acceptance evidence: ADR-0004 and ADR-0005 capture user-approved direction; metric owners state exact current methods and remaining open formulas; no recommendation or aggregate strength score is implied.
 - Next gate enabled: G1, first primary-timeframe local OHLCV evaluation path.
 
-## Gate G1 — Primary-timeframe S/R evidence path
+## Gate G1 — Reusable OHLCV to primary-timeframe evidence path
 
 - Status: active
-- Goal: implement one deterministic horizontal S/R evaluation using user-supplied OHLCV, configurable prior-bar ATR zones, continuous interaction episodes, boundary-close observations, and raw candle anatomy.
-- In scope: explicit symbol/history window/timeframe; resistance-high or support-low anchor; baseline period 14 and multiplier 0.5 as configurable defaults; requested nested-width sensitivity; continuous interaction episodes; OHLC candle anatomy; versioned result evidence and provenance.
-- Out of scope: near-approach events until their threshold is defined, automated structure discovery, trade decisions, single weighted score, provider ingestion, complete pattern catalog until rules are documented, intrabar enrichment, time-decay summaries, sector/index/liquidity context, target and invalidation scenario evaluation.
-- Deliverables: input/result contract, calculation modules, method documentation, and reproducible evidence examples.
-- Acceptance evidence: outputs can be traced to source candles and configuration; continuous candles are one episode; exact-boundary intersections are consistent; no future ATR is used for a prior candle; no decision-shaped output is emitted.
-- Next gate enabled: G2, secondary/intrabar and contextual evidence after the primary path's semantics stabilize.
+- Goal: deliver a standalone end-to-end path from a free market-data API or local file through reusable OHLCV storage, canonical candle series, user-supplied structure analysis, and a versioned machine-readable evidence response.
+- In scope: source adapters isolated from calculations; reuse stored data across structures and analysis requests when source, symbol, interval, price-adjustment, and requested coverage are compatible; explicit source/timeframe/history provenance; baseline configurable prior-bar ATR zones; interaction episodes; raw candle anatomy; and independently named evidence fields with formula owners.
+- Out of scope for the first stable slice: automated structure discovery, trade decisions or a single weighted score, exhaustive input repair/data-quality policy, nonfree paid feeds, web/MCP/dashboard/scanner/portfolio systems, and any evidence field whose method is undocumented.
+- Deliverables: provider/local-file boundary and reuse contract; canonical data representation; core request/result contract; first reproducible evidence catalog; derivation documentation; implementation verification; and sample machine-readable output.
+- Acceptance evidence: the same compatible stored candle series can serve multiple structure/timeframe analyses without redundant source acquisition; source and transformation provenance are visible; outputs trace to exact bars/configurations/method versions; and evidence fields remain separate without verdict language.
+- Sequence within G1: (1) settle minimal request, local-file schema, cache identity/freshness and candle transformation rules; (2) implement source ingestion and reuse; (3) keep calculation logic source-independent; (4) add touch/reaction/volume/candle observations one documented method at a time; (5) stabilize the output contract.
+- Next gate enabled: G2, broadened timeframe, benchmark, liquidity, decay, and additional-structure evidence after the reusable primary flow is stable.
 
 ## Candidate future gates
 
-1. Add deterministic, versioned candle-pattern labels after rule thresholds and context semantics are accepted.
-2. Add optional lower-timeframe intrabar analysis with session/time alignment and separate parent/child events.
-3. Add configurable historical recency and behavior-change summaries while retaining raw episodes.
-4. Add benchmark/index, sector, volume-baseline, spread/liquidity, and relative-volatility context using declared sources.
-5. Add free data-source adapters and robust ingestion after the local evaluation flow is stable.
-6. Add remaining structure geometry and downstream interface after output semantics stabilize.
-7. Consider scanning, dashboards, portfolio context, and decision integration as separate systems.
+1. Define deterministic, versioned candle-pattern labels after rule thresholds and context semantics are accepted.
+2. Add optional lower-timeframe path evidence with session/time alignment and separate parent/child events.
+3. Add reaction excursion, time-to-event, revisit, break/return, and behavior-change measures with explicit horizons and censoring.
+4. Add volume baselines, user-supplied benchmark relative performance, and liquidity observations only where required source fields are available.
+5. Add historical recency/decay summaries while retaining unweighted raw episode evidence.
+6. Add remaining structure geometries and downstream interface after output semantics stabilize.
+7. Consider scanning, dashboards, portfolio context, MCP integration, and decision integration as separate systems.
 
 These candidates are not commitments; their scope depends on G0 decisions and evidence from earlier gates.

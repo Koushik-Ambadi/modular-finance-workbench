@@ -35,26 +35,55 @@ Each method entry records:
 - [Candle morphology](candle-morphology.md):
   raw wick/body/range measures and the requirements for future pattern labels.
 
-## Additional candidate evidence
+## Intended evidence catalog
 
-- favorable/adverse movement after an interaction over declared windows;
-- volume relative to a declared baseline;
-- volatility and candle context at selected events;
-- distance from latest close (reference entry) to explicit scenario levels;
-- relative performance against a user-supplied benchmark;
-- separately reported evidence across requested timeframes;
-- recency and change in behavior while preserving raw historical episodes;
-- optional lower-timeframe path details nested under a primary-timeframe event.
+The intended catalog is a set of separate measured observations rather than a
+single weighted score or categorical strength. It includes:
 
-These candidates remain unimplemented until their exact windows, baselines,
+- structure anchor, zone bounds/width, ATR, and any geometry-specific measures;
+- touch episode count/duration, approach side, spacing between episodes, time
+  away from zone, and exact interaction candles;
+- close/breach side, subsequent continuation/return, retests, time-to-return,
+  and descriptive support/resistance role changes after crossings;
+- favorable/adverse price excursion and time to reach observed extremes after
+  an interaction, on declared horizons;
+- candle anatomy/pattern shape at interactions and relevant subsequent candles;
+- volume at an event and against a declared baseline;
+- volatility, momentum, and relative performance against a user-supplied
+  benchmark;
+- scenario distances from the latest close (reference entry) to explicitly
+  supplied targets/invalidation levels;
+- separately reported timeframes and optional aligned lower-timeframe path;
+- raw history plus separately configured recency/change summaries.
+
+These are requested observations, not yet all defined formulas. For each field
+the owning method must specify units, direction, horizon/lookback, baseline,
+as-of and candle-completion rules, missing/insufficient-data behavior,
+censoring, method version, and interpretation limits before implementation.
+Terms such as “gap widening”, “reaction strength/decay”, “break”, “retest”,
+“time to come back”, and “support becomes resistance” need operational event
+definitions. Avoid naming the result “strong/weak” or emitting a combined
+strength score. Report measured quantities and their basis.
+
+Liquidity cannot be inferred as a fact from OHLCV alone. If no spread, quote,
+order-book, or other documented liquidity input is available, report the field
+as unavailable/not requested rather than inventing an OHLCV-only measure.
+Volume-based proxies, if later adopted, must be named and documented as
+proxies, not as measured liquidity.
+
+These fields remain unimplemented until their exact windows, baselines,
 alignment, missing-data behavior, and interpretation limits are documented. No
 single weighted strength score or categorical trade decision belongs in this
-contract.
+contract. The latest completed close in the selected analysis window remains
+the reference entry for hypothetical distance/RR arithmetic; it is not an
+execution price, and scenario levels must be explicit inputs.
 
 ## Open method questions
 
-Still open: near-approach threshold, reaction horizons, excursion formulas,
-breakout follow-through windows, volume baseline, target/invalidity inputs,
-benchmark-relative calculation, candle-pattern definitions, recency-decay
-function and half-life, and intrabar session alignment. G1 must not emit a
-derived field until its method and provenance are documented.
+Still open: near-approach threshold, interaction gap behavior, reaction
+horizons and excursion formulas, break/return/retest definitions, time-to-event
+censoring, time away and episode spacing, “gap widening” semantics, role-change
+evidence, volume baseline, target/invalidation inputs, benchmark-relative
+calculation, momentum and volatility windows, candle-pattern definitions,
+recency/decay function and half-life, and intrabar/session alignment. A field
+must not be emitted until its method and provenance are documented.

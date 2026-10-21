@@ -10,6 +10,7 @@ history. Unknown choices remain unknown until evidenced.
 | Python >=3.12 | Initial implementation under `src/market_structure_evidence_engine/`; standard-library runtime code | [Module record](../src/market_structure_evidence_engine/README.md), [Architecture](architecture.md), `pyproject.toml` | Authored, not runtime-verified |
 | Pytest configuration | `testpaths = ["tests"]`; no test suite exists yet | [Testing](testing.md), `pyproject.toml` | Configured, not exercised |
 | Setuptools packaging | Builds the `src/` package declared in `pyproject.toml` | [Module record](../src/market_structure_evidence_engine/README.md), `pyproject.toml` | Configured, not exercised |
+| Planned market-data boundary | Free API/local file, canonical OHLCV reuse and timeframe provenance | [Data ingestion](data-ingestion.md), [ADR-0006](decisions/0006-market-data-sources-and-reuse.md) | Direction recorded; no adapter or persistence implemented |
 | Git submodule | Shared development guidance at `skills/` | [ADR-0002](decisions/0002-skills-repository-link.md) | Project branch advanced to `53d8657`; shared `main` remains `9011fb1` |
 
 ## Work and responsibility evidence

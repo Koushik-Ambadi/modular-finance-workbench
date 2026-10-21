@@ -9,31 +9,31 @@ Does not own: metric definitions, output field details, or binding rationale (se
 
 ## Current system
 
-The initial in-memory calculation package exists under `src/market_structure_evidence_engine/`; it is not yet runtime-verified. Its boundary is a standalone evaluator that receives declared structures and OHLCV data and returns observations. Data acquisition, request validation, zone calibration, interaction-episode detection, candle morphology, contextual evidence, and result serialization are separated where they have independent change or replacement needs. The first end-to-end slice does not require a provider adapter.
+The initial in-memory calculation package exists under `src/market_structure_evidence_engine/`; it is not yet runtime-verified. Its boundary is a standalone evaluator that receives declared structures and OHLCV data and returns observations. The intended core flow adds replaceable API and local-file sources, reusable persisted OHLCV, candle/timeframe normalization, structure calculations, evidence calculations, and machine-readable output. The current package does not yet implement acquisition, local-file parsing, persistence, timeframe transforms, or the broader evidence catalog. See [market-data ingestion and reuse](data-ingestion.md) for the source/cache boundary and [metric owners](metrics/README.md) for evidence scope.
 
 Expected conceptual flow:
 
 ```text
-structure definitions + OHLCV bars
+API/local file → reusable OHLCV store → canonical candle series
                   |
                   v
-         validation / normalization
+         timeframe normalization
                   |
                   v
-     structure-zone and metric calculations
+     supplied structure + evidence calculations
                   |
                   v
-          evidence observations
+   machine-readable observations + provenance
                   |
                   v
-        versioned output + derivation references
+        downstream consumer (outside this boundary)
 ```
 
-The code currently implements only the in-memory primary-timeframe S/R path and raw candle anatomy. No web service, dashboard, scanner, portfolio service, provider adapter, or trading decision logic exists in the new project.
+The code currently implements only the in-memory primary-timeframe S/R path and raw candle anatomy. No API/local-file adapter, persisted cache, timeframe transformation, touch-outcome catalog, web service, dashboard, scanner, portfolio service, or trading decision logic exists in the new project.
 
 ## Analysis request shape (agreed direction)
 
-An analysis request identifies the instrument, a supplied structure, a date window, and a primary candle timeframe. It may request additional perspective timeframes over the declared window when data is available. The primary timeframe remains explicit; additional perspectives are not silently resampled or mixed into it. Expanding the date window for context must also be explicit.
+An analysis request identifies the instrument, a supplied structure, a date window, and a primary candle timeframe. It may request additional perspective timeframes over the declared window when data is available. The primary timeframe remains explicit; additional perspectives are not silently mixed into it. Any derived/resampled candle series records its source interval and transformation method. Expanding the date window for context must also be explicit.
 
 For risk/reward-style observations, the latest close in the declared series is the default reference entry, with its timestamp included. Such output describes a hypothetical scenario for downstream review, not an executable fill or a trade recommendation. A user-supplied benchmark is required for relative-strength comparisons in the initial scope.
 
@@ -60,7 +60,8 @@ Prototype. The initial calculation path is authored but not executed or verified
 ## Planned analysis boundaries
 
 - **Zone calibration:** configurable ATR parameters around the exact supplied anchor.
-- **Interaction evidence:** episode grouping and near-approach reporting, separated from outcome observations.
+- **Interaction evidence:** touch episodes, approach side, recurrence interval, time in/away from zone, boundary crossings, returns/retests, and subsequent price paths, with each field separately defined and no verdict labels.
 - **Candle morphology:** raw OHLC-derived measures first; versioned pattern labels only after thresholds and context rules are specified.
-- **Historical context:** preserve raw reactions; recency and change summaries do not replace episode evidence.
-- **External context:** volume, liquidity, sector, index, and market-cap observations remain separate from zone width unless later evidence supports a different method.
+- **Reaction evidence:** report price excursion magnitudes and elapsed bars/time to reach them, breach/return/revisit observations, and history/recency behavior while retaining raw events; formula, horizon, censoring, and decay remain to be specified.
+- **Volume and market context:** OHLCV volume measures, user-supplied benchmark relative strength, momentum, and volatility are separate observations. Liquidity requires a declared proxy or additional spread/quote data and must not be fabricated from OHLCV.
+- **Scenario geometry:** entry-relative distances and risk/reward arithmetic require explicit scenario inputs and provenance; output remains descriptive and is not a trade decision.

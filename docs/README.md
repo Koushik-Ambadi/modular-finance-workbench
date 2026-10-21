@@ -7,6 +7,7 @@ links each current project fact to its owner.
 |---|---|---|---|
 | Project entry | [`../README.md`](../README.md) | Purpose, boundary, and current status | Scope changes |
 | Architecture | [`architecture.md`](architecture.md) | Intended components and data flow | Boundary or dependency changes |
+| Market-data ingestion and reuse | [`data-ingestion.md`](data-ingestion.md) | Provider/local-file inputs, canonical bars, cache reuse and freshness contract | Source, normalization, or persistence behavior changes |
 | Decisions | [`decisions.md`](decisions.md) and [`decisions/`](decisions/) | Binding choices and rationale | A decision is accepted or superseded |
 | Roadmap | [`roadmap.md`](roadmap.md) | Gates and sequencing | Gate or priority changes |
 | Testing | [`testing.md`](testing.md) | Verification strategy and recorded checks | Quality policy or verification changes |
@@ -27,4 +28,4 @@ links each current project fact to its owner.
 | Analysis request and OHLCV contract | [`src/market_structure_evidence_engine/README.md`](../src/market_structure_evidence_engine/README.md) | `models.AnalysisRequest`, `models.OHLCVBar` | User-supplied bars and structure | Evaluation | Implemented; unverified | 2026-10-21 |
 | Structure geometry and evidence evaluation | [`src/market_structure_evidence_engine/README.md`](../src/market_structure_evidence_engine/README.md) | `evaluation.analyze`, `calculations.atr.wilder_atr` | Analysis request | Evidence result | Implemented; unverified | 2026-10-21 |
 | Candle morphology and result serialization | [`src/market_structure_evidence_engine/README.md`](../src/market_structure_evidence_engine/README.md) | `calculations.candles.candle_morphology`, `AnalysisResult.to_dict` | OHLC bars and evidence result | Downstream consumer | Implemented; unverified | 2026-10-21 |
-| Market-data adapters | Deferred; local OHLCV first | None | Provider or user file | Analysis contract | Deferred | 2026-10-19 |
+| Market-data adapters and reusable OHLCV | [`data-ingestion.md`](data-ingestion.md) | None | Free API or user file | Canonical candle series and analysis request | Planned; not implemented | 2026-10-21 |

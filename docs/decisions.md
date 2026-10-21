@@ -10,3 +10,4 @@ proposed and do not authorize implementation assumptions.
 | ADR-0003 | Analysis inputs and evidence boundary | Accepted direction; formulas open | [Record](decisions/0003-analysis-inputs-and-evidence-boundary.md) |
 | ADR-0004 | Configurable ATR-based S/R zone baseline | Accepted direction; parameters not optimized | [Record](decisions/0004-proposed-sr-zone-calibration.md) |
 | ADR-0005 | Structure interaction evidence scope | Accepted direction; detailed methods open | [Record](decisions/0005-structure-interaction-evidence-scope.md) |
+| ADR-0006 | API/local-file OHLCV and reuse | Accepted direction; provider and cache semantics open | [Record](decisions/0006-market-data-sources-and-reuse.md) |

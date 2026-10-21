@@ -57,9 +57,11 @@ the owner or a downstream decision system.
 ## Scope boundary
 
 This accepts measurement directions, not every formula or data requirement.
-The first implementation remains a small local OHLCV path. Optional intrabar
+The first code slice remains a small in-memory OHLCV path. The intended
+standalone API/local-file ingestion and reusable OHLCV store were clarified
+later in [ADR-0006](0006-market-data-sources-and-reuse.md). Optional intrabar
 analysis, decayed summaries, external benchmark/index/sector context, and
-additional structure types may be sequenced after the primary-timeframe
+additional structure types may be sequenced after the reusable primary-timeframe
 horizontal S/R flow is stable. No data provider, pattern threshold catalog,
 reaction horizon, decay half-life, or liquidity proxy is selected here.
 
