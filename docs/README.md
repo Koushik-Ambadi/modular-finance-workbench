@@ -3,6 +3,13 @@
 Legacy snapshots are historical evidence, not authoritative design. This index
 links each current project fact to its owner.
 
+Shared-skill conformance was reviewed on 2026-10-23 against proposal commit
+`b3a619d2ae6347d64433b60bd80e7037df308555` on
+`project/skills-repository`. This project already follows the canonical indexed
+hybrid: `docs/decisions.md` is the entry point and substantial ADRs live under
+`docs/decisions/`. Recheck the mapping when the pinned skills revision or
+decision ownership changes.
+
 | Area | Authoritative document | Responsibility | Update trigger |
 |---|---|---|---|
 | Project entry | [`../README.md`](../README.md) | Purpose, boundary, and current status | Scope changes |
