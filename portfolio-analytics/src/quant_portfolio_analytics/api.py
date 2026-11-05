@@ -38,7 +38,10 @@ def create_app(
     seed_demo: bool = True,
 ) -> FastAPI:
     runtime_settings = settings or get_settings()
-    service = PortfolioAnalyticsService(runtime_settings, provider or YahooFinanceProvider())
+    service = PortfolioAnalyticsService(
+        runtime_settings,
+        provider or YahooFinanceProvider(runtime_settings.database_path.parent / "yfinance-cache"),
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:

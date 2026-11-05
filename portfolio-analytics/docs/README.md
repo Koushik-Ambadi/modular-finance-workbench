@@ -18,16 +18,18 @@ that shares this repository.
 | Decisions | [`decisions.md`](decisions.md) | Binding choices and reconsideration triggers | A consequential choice changes |
 | Roadmap | [`roadmap.md`](roadmap.md) | Active and future gates | Scope, priority, or gate status changes |
 | Testing | [`testing.md`](testing.md) | Verification policy and commands | Quality contract changes |
+| Evidence | [`evidence.md`](evidence.md) | Gate claims mapped to reproducible evidence | A gate claim or check changes |
 | Known issues | [`known-issues.md`](known-issues.md) | Open and resolved defects/constraints | Issue state changes |
 | Metrics | [`metrics.md`](metrics.md) | Formula, assumptions, uses, and interpretation limits | A metric is added or changed |
 | Legacy inventory | [`legacy-quant-inventory.md`](legacy-quant-inventory.md) | Audited mapping from the earlier project | Legacy adoption status changes |
 | Daily history | [`history/daily/2026-11-05.md`](history/daily/2026-11-05.md) | Contemporary session evidence and resume state | Material work event |
+| Milestones | [`history/milestones.md`](history/milestones.md) | Stable gate completion record | A gate closes or reopens |
 
 ## Module coverage
 
 | Responsibility | Local record | Code entry point | Upstream -> downstream | State |
 |---|---|---|---|---|
-| Analytics facts, reusable intermediates, and derived metrics | [`modules/analytics-engine.md`](modules/analytics-engine.md) | `quant_portfolio_analytics.analytics.engine` | normalized prices + lots -> metric snapshot | In progress |
-| Portfolio and market-data persistence | [`modules/data-platform.md`](modules/data-platform.md) | `quant_portfolio_analytics.storage`, `market_data` | API requests + Yahoo -> SQLite | In progress |
-| HTTP API and dashboard | [`modules/application.md`](modules/application.md) | `quant_portfolio_analytics.api:app` | service layer -> browser/API client | In progress |
+| Analytics facts, reusable intermediates, and derived metrics | [`modules/analytics-engine.md`](modules/analytics-engine.md) | `quant_portfolio_analytics.analytics.engine` | normalized prices + lots -> metric snapshot | G1 verified |
+| Portfolio and market-data persistence | [`modules/data-platform.md`](modules/data-platform.md) | `quant_portfolio_analytics.storage`, `market_data` | API requests + Yahoo -> SQLite | G1 verified |
+| HTTP API and dashboard | [`modules/application.md`](modules/application.md) | `quant_portfolio_analytics.api:app` | service layer -> browser/API client | G1 verified |
 

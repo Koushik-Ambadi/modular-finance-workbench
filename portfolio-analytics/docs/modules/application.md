@@ -3,7 +3,7 @@
 ## Responsibility
 
 - Module ID: PA-APP
-- Status: implemented; browser verification pending
+- Status: verified for G1
 - Ownership: compose repositories/services, expose typed HTTP routes, and render
   the dependency-free dashboard.
 - Entry points: `quant_portfolio_analytics.api:app`, `/`, `/docs`, `/api/*`.
@@ -21,5 +21,7 @@ multi-tenant isolation are explicitly outside the G1 safe boundary.
 
 `tests/test_api.py` verifies the metric catalog, seeded multi-entry portfolio,
 analytics snapshot, second-request cache reuse, and lot CRUD with a fake
-provider. Visual layout and real yfinance smoke checks remain pending.
+provider. A 2026-11-05 browser smoke check verified the composed page with the
+real cached four-symbol dataset, including all 34 methods, performance chart,
+holdings, dated lots, heuristic queue, and provenance.
 

@@ -2,7 +2,7 @@
 
 ## Gate G1 — Transaction-aware facts dashboard
 
-- Status: active
+- Status: complete on 2026-11-05
 - Goal: a lean end-to-end dashboard for multiple editable portfolios and dated
   entry lots, backed by reusable cached market data and documented metrics.
 - In scope: portfolio/lot CRUD, dummy portfolio, yfinance refresh with cache
@@ -15,6 +15,10 @@
   emitted metrics mapped to `metrics.md`.
 - Stop condition: supported flows pass and remaining production dimensions are
   explicit.
+- Closure: deterministic gates passed, real Yahoo refresh and cache reuse were
+  observed, and the composed dashboard was inspected in a browser. See
+  [`evidence.md`](evidence.md) and
+  [`history/milestones.md`](history/milestones.md).
 
 ## Candidate gates
 

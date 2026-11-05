@@ -12,6 +12,51 @@
 - Closure evidence: tests use the officially supported replacement with no
   warning and the API contract suite still passes.
 
+## PA-ISSUE-002 — yfinance default cache path was not writable
+
+- Status: RESOLVED on 2026-11-05
+- Symptom: the first real-provider smoke check failed with yfinance/Peewee
+  `OperationalError: unable to open database file`, followed by an empty
+  download for `ICICIBANK.NS`.
+- Root cause: yfinance attempted to create its own timezone/cookie SQLite cache
+  under a default user location unavailable to the managed runtime.
+- Resolution: the Yahoo adapter now receives a product-owned writable cache
+  directory beside the configured application database and configures
+  yfinance's cache before download.
+- Closure evidence: `test_yahoo_provider_places_its_internal_cache_in_writable_product_data`
+  plus the 2026-11-05 repeated real-provider smoke check, which returned the
+  complete four-symbol snapshot and then served every symbol from cache.
+
+## PA-ISSUE-003 — yfinance repair mode introduced an undeclared optional dependency
+
+- Status: RESOLVED on 2026-11-05
+- Symptom: after the writable-cache fix, a real `^NSEI` download failed because
+  yfinance 1.8.0 repair mode attempted to import uninstalled `sklearn`.
+- Root cause: `repair=True` expands the adapter's dependency/behavior beyond
+  ordinary adjusted OHLC retrieval, but scikit-learn is not declared by
+  yfinance as a required dependency for the base download path.
+- Resolution: keep `repair=False` for the lean deterministic adapter. Suspicious
+  units/data quality must be surfaced and handled through an explicit audited
+  repair gate rather than a hidden provider-side model.
+- Regression evidence: `test_yahoo_download_avoids_optional_repair_dependency`.
+  The corrected real-provider smoke check downloaded the previously missing
+  benchmark successfully.
+
+## PA-ISSUE-004 — Cache attempted to fill a non-trading head gap
+
+- Status: RESOLVED on 2026-11-05
+- Symptom: the corrected real-provider run tried to download 2021-11-05 through
+  2021-11-07 before an existing series beginning 2021-11-08; Yahoo returned no
+  bars for that holiday/weekend-only interval.
+- Root cause: tail freshness allowed a non-trading-day tolerance, but head
+  coverage attempted to fill every calendar gap.
+- Resolution: apply the same configured calendar-day tolerance at both coverage
+  edges. A gap inside the tolerance is a compatible cache hit; a larger gap is
+  still downloaded and validated.
+- Regression evidence: `test_cache_accepts_non_trading_day_gap_at_requested_start`.
+  The corrected real-provider smoke check treated all four compatible series as
+  cache hits on its second run.
+
 ## Accepted G1 constraints
 
 - SQLite supports one local application worker; multi-process write scaling is

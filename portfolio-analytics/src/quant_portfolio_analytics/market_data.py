@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, timedelta
+from pathlib import Path
 from typing import Protocol
 
 import pandas as pd
@@ -25,6 +26,11 @@ class MarketDataProvider(Protocol):
 class YahooFinanceProvider:
     source_id = "yahoo-yfinance-adjusted-v1"
 
+    def __init__(self, cache_location: Path | None = None) -> None:
+        if cache_location is not None:
+            cache_location.mkdir(parents=True, exist_ok=True)
+            yf.set_tz_cache_location(str(cache_location))
+
     def download(self, symbol: str, start: date, end: date) -> pd.DataFrame:
         try:
             raw = yf.download(
@@ -33,7 +39,7 @@ class YahooFinanceProvider:
                 end=(end + timedelta(days=1)).isoformat(),
                 auto_adjust=True,
                 actions=False,
-                repair=True,
+                repair=False,
                 progress=False,
                 threads=False,
                 timeout=15,
@@ -100,7 +106,8 @@ class CachedMarketDataService:
             ranges.append((start, end))
         else:
             available_start, available_end, _ = coverage
-            if start < available_start:
+            acceptable_start = start + timedelta(days=self.stale_tolerance_days)
+            if available_start > acceptable_start:
                 ranges.append((start, available_start - timedelta(days=1)))
             acceptable_end = end - timedelta(days=self.stale_tolerance_days)
             if available_end < acceptable_end:

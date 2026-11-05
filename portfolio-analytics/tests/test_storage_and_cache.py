@@ -3,11 +3,12 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from unittest.mock import patch
 
 import pandas as pd
 
 from quant_portfolio_analytics.domain import LotCreate, PortfolioCreate, PortfolioUpdate
-from quant_portfolio_analytics.market_data import CachedMarketDataService
+from quant_portfolio_analytics.market_data import CachedMarketDataService, YahooFinanceProvider
 from quant_portfolio_analytics.storage import (
     Database,
     LotRepository,
@@ -104,3 +105,49 @@ def test_cache_extends_only_missing_tail(tmp_path: Path) -> None:
     assert result.cache_status == "extended"
     assert provider.calls[-1][1] == date(2025, 1, 16)
     assert provider.calls[-1][2] == date(2025, 1, 31)
+
+
+def test_cache_accepts_non_trading_day_gap_at_requested_start(tmp_path: Path) -> None:
+    _, _, bars = repositories(tmp_path)
+    provider = FakeProvider()
+    service = CachedMarketDataService(bars, provider, stale_tolerance_days=4)
+    service.ensure("TEST", date(2025, 1, 6), date(2025, 1, 31))
+    call_count = len(provider.calls)
+    result = service.ensure("TEST", date(2025, 1, 4), date(2025, 1, 31))
+    assert result.cache_status == "hit"
+    assert len(provider.calls) == call_count
+    assert result.available_start == date(2025, 1, 6)
+
+
+def test_yahoo_provider_places_its_internal_cache_in_writable_product_data(
+    tmp_path: Path,
+) -> None:
+    location = tmp_path / "yfinance-cache"
+    with patch("quant_portfolio_analytics.market_data.yf.set_tz_cache_location") as configure:
+        YahooFinanceProvider(location)
+    assert location.is_dir()
+    configure.assert_called_once_with(str(location))
+
+
+def test_yahoo_download_avoids_optional_repair_dependency(tmp_path: Path) -> None:
+    index = pd.to_datetime(["2026-01-02", "2026-01-05"])
+    downloaded = pd.DataFrame(
+        {
+            "Open": [100.0, 101.0],
+            "High": [101.0, 102.0],
+            "Low": [99.0, 100.0],
+            "Close": [100.5, 101.5],
+            "Volume": [1000.0, 1100.0],
+        },
+        index=index,
+    )
+    with (
+        patch("quant_portfolio_analytics.market_data.yf.set_tz_cache_location"),
+        patch(
+            "quant_portfolio_analytics.market_data.yf.download", return_value=downloaded
+        ) as fetch,
+    ):
+        provider = YahooFinanceProvider(tmp_path / "yf")
+        result = provider.download("TEST", date(2026, 1, 1), date(2026, 1, 6))
+    assert len(result) == 2
+    assert fetch.call_args.kwargs["repair"] is False
