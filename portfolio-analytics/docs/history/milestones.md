@@ -3,8 +3,8 @@
 ## G1 — Transaction-aware facts dashboard
 
 - Completed: 2026-11-05
-- Product revisions: `68918e9` (vertical slice) and `3494716`
-  (provider hardening and gate closure)
+- Product revisions: `68918e9` (vertical slice), `3494716`
+  (provider hardening and gate closure), and `32c46ad` (shared-skill conformance)
 - Scope delivered: independent portfolio product; multiple portfolios and
   dated entry lots; cache-first adjusted Yahoo history; versioned facts and
   derived metrics; separate heuristics; typed API; dependency-free dashboard;
