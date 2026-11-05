@@ -3,8 +3,8 @@
 ## G1 — Transaction-aware facts dashboard
 
 - Completed: 2026-11-05
-- Product revision: `68918e9` plus the immediately following provider-hardening
-  and gate-closure commit
+- Product revisions: `68918e9` (vertical slice) and `3494716`
+  (provider hardening and gate closure)
 - Scope delivered: independent portfolio product; multiple portfolios and
   dated entry lots; cache-first adjusted Yahoo history; versioned facts and
   derived metrics; separate heuristics; typed API; dependency-free dashboard;
@@ -15,3 +15,5 @@
   recommendation or prediction layer, and no sell/cash/dividend/tax ledger.
 - Reopen triggers: a supported flow fails, a metric changes without a method
   version, provider semantics drift, or the accepted deployment boundary grows.
+- Shared contribution: quantitative portfolio analytics guidance committed and
+  published as skills proposal revision `cb93030`.

@@ -7,7 +7,7 @@ that shares this repository.
 - Product status: production candidate, local single-user deployment
 - Active gate: G1, transaction-aware dashboard vertical slice
 - Shared guidance baseline: `skills` approved `main` revision `094606f`
-- Skills checkout used: `d1c0330` on
+- Skills checkout used: `cb93030` on
   `project/market-structure-evidence-engine`
 
 | Area | Authoritative document | Responsibility | Update trigger |

@@ -17,3 +17,19 @@ pipeline produced a coherent snapshot, not that a quoted value remains current.
 Known production boundaries—including single-worker SQLite, no authentication,
 and personal/research Yahoo use—remain explicit in `known-issues.md` and are not
 silently promoted to closed capabilities.
+
+## Shared-skill conformance
+
+- Checked revision: skills proposal `cb93030` on
+  `project/market-structure-evidence-engine`; approved shared-main baseline
+  remains `094606f` until the proposal is reviewed.
+- Conformant conventions: immutable dated lots, contribution-adjusted return
+  construction, provider normalization, two-edge cache coverage, emitted
+  provenance, one reusable fact graph, fact/derived/heuristic classification,
+  method versions, null reasons, and backend-owned UI values.
+- Compatibility mapping: G1 stores daily adjusted INR/Yahoo bars under a source
+  identifier that encodes provider and adjustment mode. Interval and currency
+  are product invariants rather than independent cache-key columns.
+- Migration owner and trigger: the data-platform module must expand the cache
+  identity before supporting another provider, interval, adjustment mode, or
+  currency-conversion policy.
