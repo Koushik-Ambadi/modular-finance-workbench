@@ -1,0 +1,91 @@
+from __future__ import annotations
+
+from datetime import date
+from pathlib import Path
+
+import pandas as pd
+from fastapi.testclient import TestClient
+
+from quant_portfolio_analytics.api import create_app
+from quant_portfolio_analytics.config import Settings
+
+
+class FakeProvider:
+    source_id = "fake-adjusted-v1"
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    def download(self, symbol: str, start: date, end: date) -> pd.DataFrame:
+        self.calls.append(symbol)
+        index = pd.bdate_range(start, end)
+        offset = sum(ord(character) for character in symbol) % 20
+        trend = pd.Series(range(len(index)), index=index, dtype=float) * 0.08
+        cycle = pd.Series([((item % 11) - 5) * 0.12 for item in range(len(index))], index=index)
+        close = 100.0 + offset + trend + cycle
+        return pd.DataFrame(
+            {
+                "open": close - 0.2,
+                "high": close + 0.5,
+                "low": close - 0.6,
+                "close": close,
+                "volume": 10000.0,
+            },
+            index=index,
+        )
+
+
+def test_primary_api_flow_and_cache_reuse(tmp_path: Path) -> None:
+    provider = FakeProvider()
+    settings = Settings(database_path=tmp_path / "api.sqlite3", cache_stale_days=4)
+    app = create_app(settings, provider)
+    with TestClient(app) as client:
+        catalog = client.get("/api/metrics/catalog")
+        assert catalog.status_code == 200
+        assert {item["category"] for item in catalog.json()} == {"fact", "derived"}
+        portfolios = client.get("/api/portfolios").json()
+        assert len(portfolios) == 1
+        portfolio_id = portfolios[0]["id"]
+        detail = client.get(f"/api/portfolios/{portfolio_id}").json()
+        assert len(detail["lots"]) == 4
+        first = client.get(f"/api/portfolios/{portfolio_id}/analytics")
+        assert first.status_code == 200, first.text
+        snapshot = first.json()
+        assert snapshot["schema_version"] == "portfolio-analytics-snapshot@1.0.0"
+        assert {item["category"] for item in snapshot["portfolio_metrics"]} == {"fact", "derived"}
+        assert {item["category"] for item in snapshot["heuristics"]} <= {"heuristic"}
+        call_count = len(provider.calls)
+        second = client.get(f"/api/portfolios/{portfolio_id}/analytics")
+        assert second.status_code == 200
+        assert len(provider.calls) == call_count
+
+
+def test_create_edit_and_delete_lot(tmp_path: Path) -> None:
+    provider = FakeProvider()
+    app = create_app(Settings(database_path=tmp_path / "crud.sqlite3"), provider, seed_demo=False)
+    with TestClient(app) as client:
+        portfolio = client.post(
+            "/api/portfolios",
+            json={
+                "name": "Test",
+                "benchmark_symbol": "^GSPC",
+                "currency": "USD",
+                "description": "",
+            },
+        ).json()
+        payload = {
+            "symbol": "AAPL",
+            "entry_date": "2025-01-02",
+            "quantity": "2",
+            "entry_price": "180",
+            "fees": "1",
+            "note": "first",
+        }
+        created = client.post(f"/api/portfolios/{portfolio['id']}/lots", json=payload)
+        assert created.status_code == 201
+        lot = created.json()
+        payload["quantity"] = "3"
+        updated = client.put(f"/api/lots/{lot['id']}", json=payload)
+        assert updated.status_code == 200
+        assert updated.json()["quantity"] == "3"
+        assert client.delete(f"/api/lots/{lot['id']}").status_code == 204

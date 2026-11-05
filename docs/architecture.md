@@ -31,6 +31,12 @@ API/local file → reusable OHLCV store → canonical candle series
 
 The code currently implements only the in-memory primary-timeframe S/R path and raw candle anatomy. No API/local-file adapter, persisted cache, timeframe transformation, touch-outcome catalog, web service, dashboard, scanner, portfolio service, or trading decision logic exists in the new project.
 
+The repository also contains an independently packaged product under
+[`portfolio-analytics/`](../portfolio-analytics/). It has its own domain,
+dependencies, persistence, API, tests, and documentation. It is not part of the
+market-structure engine described in this document and no runtime dependency is
+allowed in either direction; see project rule PRJ-006.
+
 ## Analysis request shape (agreed direction)
 
 An analysis request identifies the instrument, a supplied structure, a date window, and a primary candle timeframe. It may request additional perspective timeframes over the declared window when data is available. The primary timeframe remains explicit; additional perspectives are not silently mixed into it. Any derived/resampled candle series records its source interval and transformation method. Expanding the date window for context must also be explicit.

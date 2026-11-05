@@ -1,0 +1,27 @@
+# Roadmap
+
+## Gate G1 — Transaction-aware facts dashboard
+
+- Status: active
+- Goal: a lean end-to-end dashboard for multiple editable portfolios and dated
+  entry lots, backed by reusable cached market data and documented metrics.
+- In scope: portfolio/lot CRUD, dummy portfolio, yfinance refresh with cache
+  reuse, benchmark comparison, portfolio and holding metrics, fact/derived/
+  heuristic separation, OpenAPI, tests, and operating documentation.
+- Out of scope: prediction, recommendations, order execution, tax accounting,
+  dividends/cash ledger, authentication, multi-user tenancy, and paid feeds.
+- Acceptance evidence: deterministic metric fixtures; repository/API tests;
+  cache-hit test proving no duplicate provider call; browser smoke check; all
+  emitted metrics mapped to `metrics.md`.
+- Stop condition: supported flows pass and remaining production dimensions are
+  explicit.
+
+## Candidate gates
+
+1. Corporate actions, dividends, sells, cash balance, and realized/FIFO tax lots.
+2. Configurable benchmarks, risk-free curves, factor models, and sector/factor
+   exposure with licensed reference data.
+3. Authentication, PostgreSQL, migrations, background refresh, observability,
+   backups, and deployed TLS.
+4. Walk-forward prediction/evaluation as a separate evidence-producing system.
+

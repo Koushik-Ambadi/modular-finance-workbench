@@ -33,3 +33,12 @@ the current input and output objects are documented in
 - [`reference/legacy/structure-eval-python-poc/`](reference/legacy/structure-eval-python-poc/) contains a snapshot of the more developed Python prototype from `D:\structureEval`.
 
 These are historical references, not the new implementation or normative specifications.
+
+## Separate portfolio analytics product
+
+[`portfolio-analytics/`](portfolio-analytics/) is an independently packaged
+portfolio facts dashboard requested on 2026-11-05. It shares this Git repository
+and the reusable skills checkout, but it does not import this engine, reuse its
+domain contracts, or broaden this engine's structure-analysis boundary. Its
+authoritative documentation starts at
+[`portfolio-analytics/docs/README.md`](portfolio-analytics/docs/README.md).

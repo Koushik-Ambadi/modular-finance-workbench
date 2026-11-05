@@ -62,3 +62,21 @@
 - Rationale: repeated structure/timeframe requests should reuse the same known series and be reproducible.
 - Verification: review data-store selection and output provenance against `docs/data-ingestion.md` and ADR-0006.
 - Related: `docs/data-ingestion.md`, `docs/architecture.md`, `docs/roadmap.md`
+
+### PRJ-006 — Keep portfolio analytics separate from structure analysis
+
+- Status: active
+- Added: 2026-11-05T11:43:00+05:30
+- Source: project-owner request, 2026-11-05
+- Applies to: `portfolio-analytics/`, `src/market_structure_evidence_engine/`,
+  runtime dependencies, data contracts, persistence, tests, and documentation
+- Rule: portfolio analytics is an independently packaged product. Neither
+  product imports the other or silently reuses the other's domain contracts,
+  data, configuration, metrics, or roadmap. Repository-level navigation may
+  link both products.
+- Rationale: the portfolio system has independent state, users, metrics,
+  dependencies, and future prediction work and must not dilute the evidence
+  engine's structure-analysis boundary.
+- Verification: package import tests and architecture review confirm no runtime
+  dependency in either direction.
+- Related: `portfolio-analytics/docs/README.md`, `docs/architecture.md`

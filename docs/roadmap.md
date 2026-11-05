@@ -37,4 +37,9 @@ Source of truth for: planned sequencing and acceptance gates.
 6. Add remaining structure geometries and downstream interface after output semantics stabilize.
 7. Consider scanning, dashboards, portfolio context, MCP integration, and decision integration as separate systems.
 
+The portfolio dashboard requested on 2026-11-05 is being implemented as the
+separate [`portfolio-analytics/`](../portfolio-analytics/) product. Its roadmap
+does not change this engine's G1 scope or make portfolio behavior part of the
+structure-analysis package.
+
 These candidates are not commitments; their scope depends on G0 decisions and evidence from earlier gates.

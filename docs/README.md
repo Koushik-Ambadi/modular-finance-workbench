@@ -14,6 +14,7 @@ decision ownership changes.
 |---|---|---|---|
 | Project entry | [`../README.md`](../README.md) | Purpose, boundary, and current status | Scope changes |
 | Architecture | [`architecture.md`](architecture.md) | Intended components and data flow | Boundary or dependency changes |
+| Project tree | [`project-tree.md`](project-tree.md) | Material repository paths, entry points, and dependency direction | Material path, entry point, or ownership changes |
 | Market-data ingestion and reuse | [`data-ingestion.md`](data-ingestion.md) | Provider/local-file inputs, canonical bars, cache reuse and freshness contract | Source, normalization, or persistence behavior changes |
 | Decisions | [`decisions.md`](decisions.md) and [`decisions/`](decisions/) | Binding choices and rationale | A decision is accepted or superseded |
 | Roadmap | [`roadmap.md`](roadmap.md) | Gates and sequencing | Gate or priority changes |
@@ -27,6 +28,7 @@ decision ownership changes.
 | Milestones | [`history/milestones.md`](history/milestones.md) | Verified outcome chronology | A gate completes |
 | Legacy evidence | [`../reference/legacy/`](../reference/legacy/) | Read-only prototype material | A snapshot is added or corrected |
 | Shared skills | [`../skills/`](../skills/) | Reusable workflow dependency pinned as a submodule | Guidance revision changes |
+| Separate portfolio product | [`../portfolio-analytics/docs/README.md`](../portfolio-analytics/docs/README.md) | Independent portfolio-analytics runtime and its product records | Portfolio product contract changes |
 
 ## Module coverage
 
@@ -36,3 +38,4 @@ decision ownership changes.
 | Structure geometry and evidence evaluation | [`src/market_structure_evidence_engine/README.md`](../src/market_structure_evidence_engine/README.md) | `evaluation.analyze`, `calculations.atr.wilder_atr` | Analysis request | Evidence result | Implemented; unverified | 2026-10-21 |
 | Candle morphology and result serialization | [`src/market_structure_evidence_engine/README.md`](../src/market_structure_evidence_engine/README.md) | `calculations.candles.candle_morphology`, `AnalysisResult.to_dict` | OHLC bars and evidence result | Downstream consumer | Implemented; unverified | 2026-10-21 |
 | Market-data adapters and reusable OHLCV | [`data-ingestion.md`](data-ingestion.md) | None | Free API or user file | Canonical candle series and analysis request | Planned; not implemented | 2026-10-21 |
+| Portfolio analytics product boundary | [`../portfolio-analytics/docs/README.md`](../portfolio-analytics/docs/README.md) | `portfolio-analytics/src/quant_portfolio_analytics/` | Portfolio users and Yahoo adapter | Separate portfolio API/dashboard | Separate product; in progress | 2026-11-05 |

@@ -1,0 +1,106 @@
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pandas as pd
+
+from quant_portfolio_analytics.domain import LotCreate, PortfolioCreate, PortfolioUpdate
+from quant_portfolio_analytics.market_data import CachedMarketDataService
+from quant_portfolio_analytics.storage import (
+    Database,
+    LotRepository,
+    MarketBarRepository,
+    PortfolioRepository,
+)
+
+
+class FakeProvider:
+    source_id = "fake-adjusted-v1"
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, date, date]] = []
+
+    def download(self, symbol: str, start: date, end: date) -> pd.DataFrame:
+        self.calls.append((symbol, start, end))
+        index = pd.bdate_range(start, end)
+        base = pd.Series(range(len(index)), index=index, dtype=float) + 100.0
+        return pd.DataFrame(
+            {
+                "open": base,
+                "high": base + 1,
+                "low": base - 1,
+                "close": base + 0.5,
+                "volume": 1000.0,
+            },
+            index=index,
+        )
+
+
+def repositories(tmp_path: Path) -> tuple[PortfolioRepository, LotRepository, MarketBarRepository]:
+    database = Database(tmp_path / "analytics.sqlite3")
+    database.initialize()
+    return PortfolioRepository(database), LotRepository(database), MarketBarRepository(database)
+
+
+def test_multiple_portfolios_and_multiple_symbol_lots(tmp_path: Path) -> None:
+    portfolios, lots, _ = repositories(tmp_path)
+    first = portfolios.create(PortfolioCreate(name="One", benchmark_symbol="^NSEI", currency="INR"))
+    second = portfolios.create(
+        PortfolioCreate(name="Two", benchmark_symbol="^GSPC", currency="USD")
+    )
+    lots.create(
+        first.id,
+        LotCreate(
+            symbol="RELIANCE.NS",
+            entry_date=date(2025, 1, 1),
+            quantity=Decimal("2"),
+            entry_price=Decimal("1200"),
+        ),
+    )
+    lots.create(
+        first.id,
+        LotCreate(
+            symbol="RELIANCE.NS",
+            entry_date=date(2025, 6, 1),
+            quantity=Decimal("3"),
+            entry_price=Decimal("1400"),
+        ),
+    )
+    assert len(portfolios.list()) == 2
+    assert len(lots.list_for_portfolio(first.id)) == 2
+    assert lots.list_for_portfolio(second.id) == []
+    updated = portfolios.update(
+        first.id,
+        PortfolioUpdate(
+            name="One edited", benchmark_symbol="^NSEI", currency="INR", description="changed"
+        ),
+    )
+    assert updated is not None and updated.name == "One edited"
+    assert lots.delete_symbol(first.id, "RELIANCE.NS") == 2
+    assert portfolios.delete(second.id)
+
+
+def test_cache_is_checked_before_provider_download(tmp_path: Path) -> None:
+    _, _, bars = repositories(tmp_path)
+    provider = FakeProvider()
+    service = CachedMarketDataService(bars, provider, stale_tolerance_days=0)
+    start, end = date(2025, 1, 1), date(2025, 1, 31)
+    first = service.ensure("TEST", start, end)
+    second = service.ensure("TEST", start, end)
+    assert first.cache_status == "miss"
+    assert second.cache_status == "hit"
+    assert len(provider.calls) == 1
+    assert len(first.frame) == len(second.frame)
+
+
+def test_cache_extends_only_missing_tail(tmp_path: Path) -> None:
+    _, _, bars = repositories(tmp_path)
+    provider = FakeProvider()
+    service = CachedMarketDataService(bars, provider, stale_tolerance_days=0)
+    service.ensure("TEST", date(2025, 1, 1), date(2025, 1, 15))
+    result = service.ensure("TEST", date(2025, 1, 1), date(2025, 1, 31))
+    assert result.cache_status == "extended"
+    assert provider.calls[-1][1] == date(2025, 1, 16)
+    assert provider.calls[-1][2] == date(2025, 1, 31)

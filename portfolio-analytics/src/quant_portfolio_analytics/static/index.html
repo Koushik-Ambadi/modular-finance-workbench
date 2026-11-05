@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Facts-first portfolio and benchmark analytics dashboard">
+  <title>Portfolio Lens</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="brand-mark">PL</span>
+        <div><strong>Portfolio Lens</strong><small>Facts before forecasts</small></div>
+      </div>
+      <div class="sidebar-heading">
+        <span>Portfolios</span>
+        <button id="newPortfolioButton" class="icon-button" aria-label="Create portfolio">+</button>
+      </div>
+      <nav id="portfolioList" class="portfolio-list" aria-label="Portfolios"></nav>
+      <div class="sidebar-note">
+        <span class="eyebrow">Boundary</span>
+        <p>Historical evidence and transparent heuristics. No trade recommendations.</p>
+        <a href="/methodology" target="_blank" rel="noreferrer">Metric methodology ↗</a><br>
+        <a href="/docs" target="_blank" rel="noreferrer">OpenAPI ↗</a>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <header class="topbar">
+        <div>
+          <div class="eyebrow">Portfolio intelligence / historical</div>
+          <h1 id="portfolioTitle">Loading portfolios…</h1>
+          <div id="portfolioMeta" class="subtle">Preparing local data</div>
+        </div>
+        <div class="topbar-actions">
+          <button id="editPortfolioButton" class="button button-secondary">Settings</button>
+          <button id="refreshButton" class="button button-primary"><span class="refresh-icon">↻</span> Refresh data</button>
+        </div>
+      </header>
+
+      <div id="statusBanner" class="status-banner" role="status">Loading portfolio state…</div>
+
+      <section id="summaryCards" class="summary-grid" aria-label="Portfolio summary"></section>
+
+      <section class="panel performance-panel">
+        <div class="panel-header">
+          <div><span class="eyebrow">Growth of 1.00</span><h2>Portfolio vs benchmark</h2></div>
+          <div class="legend"><span><i class="dot portfolio-dot"></i> Portfolio</span><span><i class="dot benchmark-dot"></i> Benchmark</span></div>
+        </div>
+        <div id="performanceChart" class="chart" aria-label="Cumulative performance chart"></div>
+      </section>
+
+      <div class="two-column">
+        <section class="panel">
+          <div class="panel-header"><div><span class="eyebrow">Explainable outputs</span><h2>Metric ledger</h2></div><span id="metricCount" class="pill">0 methods</span></div>
+          <div class="tab-row" role="tablist">
+            <button class="tab active" data-metric-filter="all">All</button>
+            <button class="tab" data-metric-filter="fact">Facts</button>
+            <button class="tab" data-metric-filter="derived">Derived</button>
+          </div>
+          <div id="metricLedger" class="metric-ledger"></div>
+        </section>
+        <section class="panel">
+          <div class="panel-header"><div><span class="eyebrow">Rule-based / not facts</span><h2>Investigation queue</h2></div><span class="pill pill-amber">Heuristics</span></div>
+          <div id="heuristicList" class="heuristic-list"></div>
+        </section>
+      </div>
+
+      <section class="panel">
+        <div class="panel-header">
+          <div><span class="eyebrow">Current positions</span><h2>Holdings and benchmark behavior</h2></div>
+          <button id="addLotButton" class="button button-secondary">+ Add entry</button>
+        </div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Symbol</th><th class="number">Weight</th><th class="number">Market value</th><th class="number">Unrealized P&amp;L</th><th class="number">Ann. return</th><th class="number">Volatility</th><th class="number">Beta</th><th class="number">Alpha</th><th></th></tr></thead>
+          <tbody id="holdingsTable"></tbody>
+        </table></div>
+      </section>
+
+      <div class="two-column lower-grid">
+        <section class="panel">
+          <div class="panel-header"><div><span class="eyebrow">Capital entries</span><h2>Dated lots</h2></div><span id="lotCount" class="pill">0 lots</span></div>
+          <div id="lotsTable" class="lot-list"></div>
+        </section>
+        <section class="panel">
+          <div class="panel-header"><div><span class="eyebrow">Traceability</span><h2>Market-data provenance</h2></div></div>
+          <div id="provenanceList" class="provenance-list"></div>
+          <div id="warningList" class="warning-list"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <dialog id="portfolioDialog">
+    <form id="portfolioForm" method="dialog">
+      <div class="dialog-header"><div><span class="eyebrow">Portfolio record</span><h2 id="portfolioDialogTitle">New portfolio</h2></div><button type="button" class="icon-button close-dialog" aria-label="Close">×</button></div>
+      <input type="hidden" id="portfolioId">
+      <label>Name<input id="portfolioName" required maxlength="100"></label>
+      <div class="form-row"><label>Benchmark<input id="portfolioBenchmark" required value="^NSEI"></label><label>Currency<input id="portfolioCurrency" required value="INR" maxlength="3"></label></div>
+      <label>Description<textarea id="portfolioDescription" rows="3" maxlength="500"></textarea></label>
+      <div class="dialog-actions"><button type="button" id="deletePortfolioButton" class="button button-danger hidden">Delete portfolio</button><span class="spacer"></span><button type="button" class="button button-secondary close-dialog">Cancel</button><button type="submit" class="button button-primary">Save</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="lotDialog">
+    <form id="lotForm" method="dialog">
+      <div class="dialog-header"><div><span class="eyebrow">Capital entry</span><h2 id="lotDialogTitle">Add dated lot</h2></div><button type="button" class="icon-button close-dialog" aria-label="Close">×</button></div>
+      <input type="hidden" id="lotId">
+      <div class="form-row"><label>Yahoo symbol<input id="lotSymbol" required placeholder="RELIANCE.NS"></label><label>Entry date<input id="lotDate" type="date" required></label></div>
+      <div class="form-row"><label>Quantity<input id="lotQuantity" type="number" min="0.00000001" step="any" required></label><label>Entry price<input id="lotPrice" type="number" min="0.00000001" step="any" required></label></div>
+      <div class="form-row"><label>Fees<input id="lotFees" type="number" min="0" step="any" value="0" required></label><label>Note<input id="lotNote" maxlength="300"></label></div>
+      <div class="dialog-actions"><button type="button" id="deleteLotButton" class="button button-danger hidden">Delete entry</button><span class="spacer"></span><button type="button" class="button button-secondary close-dialog">Cancel</button><button type="submit" class="button button-primary">Save entry</button></div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="alert"></div>
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

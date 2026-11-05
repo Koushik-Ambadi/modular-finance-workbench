@@ -1,0 +1,81 @@
+"""Validated API and domain contracts for portfolios and entry lots."""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from decimal import Decimal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+def _normalized_symbol(value: str) -> str:
+    symbol = value.strip().upper()
+    if not symbol or len(symbol) > 32:
+        raise ValueError("symbol must contain 1 to 32 characters")
+    allowed = set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789^.-=_")
+    if any(character not in allowed for character in symbol):
+        raise ValueError("symbol contains unsupported characters")
+    return symbol
+
+
+class ContractModel(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+
+class PortfolioCreate(ContractModel):
+    name: str = Field(min_length=1, max_length=100)
+    benchmark_symbol: str = "^NSEI"
+    currency: str = Field(default="INR", min_length=3, max_length=3)
+    description: str = Field(default="", max_length=500)
+
+    @field_validator("benchmark_symbol")
+    @classmethod
+    def normalize_benchmark(cls, value: str) -> str:
+        return _normalized_symbol(value)
+
+    @field_validator("currency")
+    @classmethod
+    def normalize_currency(cls, value: str) -> str:
+        currency = value.upper()
+        if not currency.isalpha():
+            raise ValueError("currency must be a three-letter code")
+        return currency
+
+
+class PortfolioUpdate(PortfolioCreate):
+    pass
+
+
+class Portfolio(PortfolioCreate):
+    id: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class LotCreate(ContractModel):
+    symbol: str
+    entry_date: date
+    quantity: Decimal = Field(gt=0, decimal_places=8, max_digits=24)
+    entry_price: Decimal = Field(gt=0, decimal_places=8, max_digits=24)
+    fees: Decimal = Field(default=Decimal("0"), ge=0, decimal_places=8, max_digits=24)
+    note: str = Field(default="", max_length=300)
+
+    @field_validator("symbol")
+    @classmethod
+    def normalize_symbol(cls, value: str) -> str:
+        return _normalized_symbol(value)
+
+
+class LotUpdate(LotCreate):
+    pass
+
+
+class Lot(LotCreate):
+    id: str
+    portfolio_id: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class PortfolioDetail(Portfolio):
+    lots: list[Lot]
