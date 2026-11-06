@@ -2,12 +2,18 @@
 
 Status: living
 Created: 2026-10-18
-Last reviewed: 2026-10-21
+Last reviewed: 2026-11-07
 Update trigger: a component boundary, data flow, or dependency changes.
 Source of truth for: current system boundaries.
 Does not own: metric definitions, output field details, or binding rationale (see decisions and future contracts).
 
-## Current system
+## Workbench and current products
+
+The repository identity is **Modular Finance Analytics Workbench** per
+[ADR-0007](decisions/0007-finance-workbench-identity.md). It contains separate
+market-structure evidence and portfolio-analytics products. The root owns
+navigation and sequencing; neither product depends on the other's runtime
+contracts. Future common code requires a demonstrated shared contract.
 
 The initial in-memory calculation package exists under `src/market_structure_evidence_engine/`; it is not yet runtime-verified. Its boundary is a standalone evaluator that receives declared structures and OHLCV data and returns observations. The intended core flow adds replaceable API and local-file sources, reusable persisted OHLCV, candle/timeframe normalization, structure calculations, evidence calculations, and machine-readable output. The current package does not yet implement acquisition, local-file parsing, persistence, timeframe transforms, or the broader evidence catalog. See [market-data ingestion and reuse](data-ingestion.md) for the source/cache boundary and [metric owners](metrics/README.md) for evidence scope.
 
@@ -29,7 +35,7 @@ API/local file → reusable OHLCV store → canonical candle series
         downstream consumer (outside this boundary)
 ```
 
-The code currently implements only the in-memory primary-timeframe S/R path and raw candle anatomy. No API/local-file adapter, persisted cache, timeframe transformation, touch-outcome catalog, web service, dashboard, scanner, portfolio service, or trading decision logic exists in the new project.
+The structure package currently implements only the in-memory primary-timeframe S/R path and raw candle anatomy. No API/local-file adapter, persisted cache, timeframe transformation, extended touch-outcome catalog, MCP server, scanner, or structure-level dashboard exists. Portfolio analytics is implemented separately. No trading decision logic exists in either product.
 
 The repository also contains an independently packaged product under
 [`portfolio-analytics/`](../portfolio-analytics/). It has its own domain,
@@ -37,17 +43,18 @@ dependencies, persistence, API, tests, and documentation. It is not part of the
 market-structure engine described in this document and no runtime dependency is
 allowed in either direction; see project rule PRJ-006.
 
-## Finance-kit product direction
+## Workbench product direction
 
 The repository is the umbrella for an incrementally developed personal finance
-kit. Portfolio analytics and market-structure evaluation are the only current
-runtime products. Future reminders, targets, strategy/backtest records, event
+and market analytics workbench. Portfolio analytics and market-structure
+evaluation are the current runtime products. The structure product's target
+includes user-supplied horizontal levels/zones, trendlines, parallel channels,
+regression channels, and additional explicitly defined geometry, analyzed for
+separate price/volume/candle/timeframe observations and exposed through one
+concise MCP tool. Future reminders, targets, strategy/backtest records, event
 journals, technical/fundamental evidence, market context, sentiment, policy,
-and additional asset classes remain roadmap concepts rather than implemented
-components. The umbrella coordinates navigation and future gates; it does not
-erase the current products' independent packages, state, contracts, or release
-boundaries. A shared foundation is introduced only when two implemented
-consumers establish a stable common contract.
+and additional asset classes remain separate roadmap concepts. The umbrella
+does not erase independent packages, state, contracts, or release boundaries.
 
 ## Analysis request shape (agreed direction)
 
@@ -77,6 +84,8 @@ Prototype. The initial calculation path is authored but not executed or verified
 
 ## Planned analysis boundaries
 
+- MCP is a thin adapter over callable market-structure business logic, not the
+  calculation engine or a second source of metric definitions.
 - **Zone calibration:** configurable ATR parameters around the exact supplied anchor.
 - **Interaction evidence:** touch episodes, approach side, recurrence interval, time in/away from zone, boundary crossings, returns/retests, and subsequent price paths, with each field separately defined and no verdict labels.
 - **Candle morphology:** raw OHLC-derived measures first; versioned pattern labels only after thresholds and context rules are specified.

@@ -29,6 +29,10 @@ Each method entry records:
 
 ## First S/R method owners
 
+- [Structure evidence catalog and method status](structure-evidence-catalog.md):
+  requested metric inventory, legacy method audit, geometry scope, and
+  per-metric documentation/trust requirements.
+
 - [Zone calibration and interaction episodes](sr-zones-and-interactions.md):
   prior-bar ATR zones, configurable periods/multipliers, episode grouping,
   boundary observations, and remaining method questions.
@@ -36,6 +40,9 @@ Each method entry records:
   raw wick/body/range measures and the requirements for future pattern labels.
 
 ## Intended evidence catalog
+
+The current compact output fields and their formula/window/null behavior are
+owned by [compact-summary.md](compact-summary.md).
 
 The intended catalog is a set of separate measured observations rather than a
 single weighted score or categorical strength. It includes:
@@ -71,7 +78,7 @@ as unavailable/not requested rather than inventing an OHLCV-only measure.
 Volume-based proxies, if later adopted, must be named and documented as
 proxies, not as measured liquidity.
 
-These fields remain unimplemented until their exact windows, baselines,
+Unimplemented fields remain unimplemented until their exact windows, baselines,
 alignment, missing-data behavior, and interpretation limits are documented. No
 single weighted strength score or categorical trade decision belongs in this
 contract. The latest completed close in the selected analysis window remains

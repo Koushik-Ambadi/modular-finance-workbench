@@ -1,6 +1,6 @@
 # ADR 0001: Separate project identity from POC implementations
 
-- Status: accepted for project foundation
+- Status: superseded by ADR-0007 for umbrella identity; retained for original market-structure package boundary
 - Date: 2026-10-18
 - Decision owner: project
 
@@ -10,7 +10,7 @@ The workspace contains two prior implementations with different layouts and part
 
 ## Decision
 
-Name the new project **Market Structure Evidence Engine** (`market-structure-evidence-engine`). Keep the new root as the active project, preserve both prototypes under `reference/legacy/`, and do not import legacy implementation code into the new runtime package without reviewing its contract and behavior.
+At the time, name the new market-structure product **Market Structure Evidence Engine** (`market-structure-evidence-engine`). Keep the new root as the active project, preserve both prototypes under `reference/legacy/`, and do not import legacy implementation code into the new runtime package without reviewing its contract and behavior. The market-structure package identity remains valid; the repository is now an umbrella for multiple finance products under ADR-0007.
 
 ## Alternatives considered
 

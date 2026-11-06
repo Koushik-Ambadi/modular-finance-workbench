@@ -1,8 +1,8 @@
 # Project-Specific Rules
 
 - Status: living
-- Project identity: Market Structure Evidence Engine
-- Last reviewed: 2026-10-19
+- Project identity: Modular Finance Analytics Workbench (umbrella); independent market-structure and portfolio products
+- Last reviewed: 2026-11-07
 - Higher-priority instructions: system, developer, and repository-host instructions take precedence.
 - Reset policy: preserve this project's rules only for this project; review explicitly when its identity changes.
 
@@ -88,7 +88,8 @@
 - Source: project-owner direction, 2026-11-06
 - Applies to: repository architecture, product roadmaps, shared domain boundaries,
   and future finance capabilities
-- Rule: this repository is the evolving home of a modular personal finance kit.
+- Rule: this repository is the evolving home of the Modular Finance Analytics
+  Workbench, a modular personal finance and market analytics kit.
   Portfolio analytics and market-structure evaluation are the current daily-use
   products. Future gates may add reminders, targets, strategy definitions and
   backtests, event/decision journals, pattern and mistake learning, technical and
@@ -105,3 +106,14 @@
   a reviewed shared foundation has at least two real consumers.
 - Related: `docs/architecture.md`, `docs/roadmap.md`,
   `portfolio-analytics/docs/roadmap.md`
+
+### PRJ-008 — Keep MCP evidence concise and auditable
+
+- Status: active
+- Added: 2026-11-07
+- Source: project-owner direction, 2026-11-07
+- Applies to: market-structure MCP tool contracts and returned evidence
+- Rule: expose the analysis through a small number of purpose-named MCP tools. Return one compact nested result with the requested observation groups, relevant values, data/timeframe provenance, method references, and only applicable limitations. Do not duplicate the result as several competing machine-readable formats or emit verbose narrative for every metric. Metric definitions remain in project documentation; all inputs and observations must remain traceable.
+- Rationale: downstream agents need complete but concise evidence that can be inspected and passed onward.
+- Verification: inspect MCP schemas and representative payloads for field ownership, provenance, compactness, and absence of decision labels.
+- Related: `docs/mcp-server.md`, `docs/metrics/structure-evidence-catalog.md`

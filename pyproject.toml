@@ -8,6 +8,12 @@ version = "0.1.0"
 description = "Evidence-producing analysis of user-supplied market structures and OHLCV data."
 requires-python = ">=3.12"
 
+[project.optional-dependencies]
+mcp = ["mcp>=1.0,<2"]
+
+[project.scripts]
+market-structure-mcp = "market_structure_evidence_engine.mcp_server:main"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
