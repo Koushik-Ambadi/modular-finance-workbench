@@ -9,7 +9,11 @@ from unittest.mock import patch
 import pandas as pd
 
 from quant_portfolio_analytics.domain import LotCreate, PortfolioCreate, PortfolioUpdate
-from quant_portfolio_analytics.market_data import CachedMarketDataService, YahooFinanceProvider
+from quant_portfolio_analytics.market_data import (
+    CachedMarketDataService,
+    MarketDataError,
+    YahooFinanceProvider,
+)
 from quant_portfolio_analytics.storage import (
     Database,
     LotRepository,
@@ -38,6 +42,13 @@ class FakeProvider:
             },
             index=index,
         )
+
+
+class UnavailableProvider:
+    source_id = "fake-adjusted-v1"
+
+    def download(self, symbol: str, start: date, end: date) -> pd.DataFrame:
+        raise MarketDataError(f"no observations for {symbol} in requested range")
 
 
 def repositories(tmp_path: Path) -> tuple[PortfolioRepository, LotRepository, MarketBarRepository]:
@@ -118,6 +129,18 @@ def test_cache_accepts_non_trading_day_gap_at_requested_start(tmp_path: Path) ->
     assert result.cache_status == "hit"
     assert len(provider.calls) == call_count
     assert result.available_start == date(2025, 1, 6)
+
+
+def test_cached_post_inception_history_survives_unfillable_head_gap(tmp_path: Path) -> None:
+    _, _, bars = repositories(tmp_path)
+    initial = CachedMarketDataService(bars, FakeProvider(), stale_tolerance_days=4)
+    initial.ensure("NEWETF", date(2024, 3, 18), date(2025, 1, 31))
+    resilient = CachedMarketDataService(bars, UnavailableProvider(), stale_tolerance_days=4)
+    result = resilient.ensure("NEWETF", date(2021, 1, 1), date(2025, 1, 31))
+    assert result.cache_status == "partial"
+    assert result.available_start == date(2024, 3, 18)
+    assert not result.frame.empty
+    assert result.warning is not None and "instrument inception" in result.warning
 
 
 def test_yahoo_provider_places_its_internal_cache_in_writable_product_data(

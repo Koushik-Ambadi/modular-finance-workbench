@@ -5,9 +5,9 @@ product. It is a separate runtime and domain from the market-structure engine
 that shares this repository.
 
 - Product status: production candidate, local single-user deployment
-- Active gate: G2, daily-use transaction ledger and resilient analysis
+- Active gate: G2 complete; next finance-kit increment selected from observed daily use
 - Shared guidance baseline: `skills` approved `main` revision `094606f`
-- Skills checkout used: `cb93030` on
+- Skills checkout used: `da217fb` on
   `project/market-structure-evidence-engine`
 
 | Area | Authoritative document | Responsibility | Update trigger |
@@ -30,7 +30,7 @@ that shares this repository.
 
 | Responsibility | Local record | Code entry point | Upstream -> downstream | State |
 |---|---|---|---|---|
-| Analytics facts, reusable intermediates, and derived metrics | [`modules/analytics-engine.md`](modules/analytics-engine.md) | `quant_portfolio_analytics.analytics.engine` | normalized prices + lots -> metric snapshot | G1 verified |
-| Portfolio and market-data persistence | [`modules/data-platform.md`](modules/data-platform.md) | `quant_portfolio_analytics.storage`, `market_data` | API requests + Yahoo -> SQLite | G1 verified |
-| HTTP API and dashboard | [`modules/application.md`](modules/application.md) | `quant_portfolio_analytics.api:app` | service layer -> browser/API client | G1 verified |
+| Analytics facts, reusable intermediates, and derived metrics | [`modules/analytics-engine.md`](modules/analytics-engine.md) | `quant_portfolio_analytics.analytics.engine` | normalized prices + ledger -> metric snapshot | G2 verified |
+| Portfolio and market-data persistence | [`modules/data-platform.md`](modules/data-platform.md) | `quant_portfolio_analytics.storage`, `market_data` | API requests + Yahoo -> SQLite | G2 verified |
+| HTTP API and dashboard | [`modules/application.md`](modules/application.md) | `quant_portfolio_analytics.api:app` | service layer -> browser/API client | G2 verified |
 

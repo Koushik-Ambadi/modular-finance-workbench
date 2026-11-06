@@ -57,14 +57,39 @@
   The corrected real-provider smoke check treated all four compatible series as
   cache hits on its second run.
 
-## Accepted G1 constraints
+## PA-ISSUE-005 — Post-inception ETF history aborted the portfolio
+
+- Status: RESOLVED on 2026-11-06
+- Reported symptom: adding `MOREALTY.NS` produced “Yahoo returned no daily data”
+  and prevented the other portfolio entries from rendering.
+- Independent reproduction: live yfinance returned 651 adjusted daily rows from
+  18/03/2024 through 06/11/2026. The product later requested the missing
+  06/11/2021–17/03/2024 head interval before the ETF existed; Yahoo correctly
+  returned no observations for that interval and the all-or-nothing service
+  promoted it to a whole-portfolio failure.
+- Root cause: cache coverage treated every requested head gap as required and
+  service orchestration did not isolate per-symbol acquisition failures.
+- Resolution: ordinary cache reads reuse later-starting history and label the
+  shorter range; only explicit force refresh re-requests the full interval.
+  Existing cache remains usable when a fill fails. Symbol acquisitions are
+  isolated and bounded concurrently, and failed holdings remain visible with
+  error provenance while other analytics continue.
+- Regression evidence:
+  `test_cached_post_inception_history_survives_unfillable_head_gap` and
+  `test_one_failed_symbol_keeps_available_portfolio_analytics`.
+- Closure evidence: the real `koushikGroww` portfolio returned six holdings,
+  zero symbol errors, and a non-partial snapshot. `MOREALTY.NS` used 651 cached
+  sessions from 18/03/2024, valued 110 units, and emitted all 34 stock methods.
+
+## Accepted G1/G2 constraints
 
 - SQLite supports one local application worker; multi-process write scaling is
   deferred.
 - yfinance is a research/personal-use adapter and is not a guaranteed or
   exchange-grade source.
-- G1 entry lots model contributions and unrealized positions. Sells, realized
-  P&L, cash, dividends, taxes, and FX translation are not implemented.
+- G2 records sales and FIFO realized P&L. Retained cash, dividends, taxes,
+  corporate actions, alternative lot selection, shorts, and FX translation are
+  not implemented.
 - Market-session calendars use a conservative staleness tolerance rather than
   an exchange calendar in G1.
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, timedelta
 from typing import Literal
 
@@ -160,13 +161,22 @@ class PortfolioAnalyticsService:
         start = min(lookback_start, earliest_entry)
         holding_symbols = {lot.symbol for lot in detail.lots}
         symbols = sorted(holding_symbols | {detail.benchmark_symbol})
-        results = {}
+        loaded_results = {}
         data_errors: dict[str, str] = {}
-        for symbol in symbols:
-            try:
-                results[symbol] = self.market_data.ensure(symbol, start, today, force=force_refresh)
-            except MarketDataError as exc:
-                data_errors[symbol] = str(exc)
+        with ThreadPoolExecutor(max_workers=min(4, len(symbols))) as executor:
+            pending = {
+                executor.submit(
+                    self.market_data.ensure, symbol, start, today, force=force_refresh
+                ): symbol
+                for symbol in symbols
+            }
+            for future in as_completed(pending):
+                symbol = pending[future]
+                try:
+                    loaded_results[symbol] = future.result()
+                except MarketDataError as exc:
+                    data_errors[symbol] = str(exc)
+        results = {symbol: loaded_results[symbol] for symbol in symbols if symbol in loaded_results}
         if not holding_symbols.intersection(results):
             joined = "; ".join(f"{symbol}: {error}" for symbol, error in data_errors.items())
             raise MarketDataError(f"No holding market data could be loaded. {joined}")

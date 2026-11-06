@@ -33,3 +33,22 @@ silently promoted to closed capabilities.
 - Migration owner and trigger: the data-platform module must expand the cache
   identity before supporting another provider, interval, adjustment mode, or
   currency-conversion policy.
+
+## G2 evidence — 2026-11-06
+
+| Claim | Evidence | Reproduction |
+|---|---|---|
+| Repeated buys remain auditable and partial sales reconcile | Separate buy/sale tables, FIFO accounting module, fee-aware hand fixture, and oversell rejection | `pytest tests/test_analytics.py tests/test_api.py` |
+| Realized P&L supports useful periods without duplicate formulas | One realized-event ledger feeds all-time and selected all/quarter/FY/custom summaries | API test plus `docs/metrics.md` |
+| One bad symbol cannot erase healthy holdings | Per-symbol acquisition isolation and unavailable holding/provenance rows | `test_one_failed_symbol_keeps_available_portfolio_analytics` |
+| Later-inception ETF history is usable | Cache regression plus live `MOREALTY.NS` and real six-holding portfolio checks | `test_cached_post_inception_history_survives_unfillable_head_gap`; PA-ISSUE-005 |
+| Individual stock facts are visible | Browser rendered selector, position summary, and complete 34-method ledger from the shared backend snapshot | 2026-11-06 browser tree |
+| Dates and daily-use forms are consistent | Browser rendered DD/MM/YYYY transaction/provenance dates; buy and sale dialogs provide text plus native date controls | HTML contract test, JavaScript syntax check, browser inspection |
+
+The G2 conformance check against quantitative-portfolio skill `cb93030` found
+one reusable refinement: a cache must distinguish valid post-inception history
+from an acquisition failure and should not repeatedly request a known-unfillable
+head gap. The validated proposal was committed and published as skills revision
+`da217fb`. Product behavior conforms: requested/available ranges and partial
+status are explicit, failed symbols remain visible, compatible cache survives
+fill failure, and real closure evidence covers the observed ETF case.

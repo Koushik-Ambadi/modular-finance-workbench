@@ -6,8 +6,8 @@
 
 ## Boundary
 
-The product manages multiple portfolios, multiple dated entry lots per symbol,
-reusable adjusted daily market data, and explainable facts/metrics. It surfaces
+The product manages multiple portfolios, dated buy lots and sale events per
+symbol, reusable adjusted daily market data, and explainable facts/metrics. It surfaces
 deterministic investigation candidates but does not recommend trades or claim
 predictive power. Forecasting, order execution, authentication, and multi-user
 tenancy are outside G1.
@@ -34,7 +34,7 @@ portfolio repository   cached market-data service
 
 ## Authority and separation
 
-- Portfolio names, benchmark, currency, and entry lots are authoritative user
+- Portfolio names, benchmark, currency, buy lots, sale events, and notes are authoritative user
   state in SQLite.
 - Stored OHLCV rows are provider observations with symbol, interval,
   adjustment mode, source, and fetch timestamp.
@@ -63,4 +63,11 @@ only when compatible coverage is absent or stale. The service exposes health,
 cache provenance, and calculation warnings. A single worker is the supported
 SQLite deployment for G1; PostgreSQL, authentication, TLS termination,
 scheduled refresh, and distributed workers are later production gates.
+
+G2 adds a deterministic FIFO accounting layer between the user ledger and the
+series builder. It derives remaining units/cost and realized sale facts without
+rewriting acquisition history. Market acquisition is isolated per symbol and
+performed concurrently; a failure becomes explicit provenance while available
+holdings continue. A later history start is accepted and labeled because ETFs
+and other instruments may not exist for the full requested lookback.
 

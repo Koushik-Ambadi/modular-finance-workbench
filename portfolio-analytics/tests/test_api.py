@@ -48,6 +48,11 @@ def test_primary_api_flow_and_cache_reuse(tmp_path: Path) -> None:
     settings = Settings(database_path=tmp_path / "api.sqlite3", cache_stale_days=4)
     app = create_app(settings, provider)
     with TestClient(app) as client:
+        dashboard = client.get("/")
+        assert dashboard.status_code == 200
+        assert "Add stock / average" in dashboard.text
+        assert 'id="saleDialog"' in dashboard.text
+        assert "Individual stock analysis" in dashboard.text
         catalog = client.get("/api/metrics/catalog")
         assert catalog.status_code == 200
         assert {item["category"] for item in catalog.json()} == {"fact", "derived"}

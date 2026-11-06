@@ -71,12 +71,42 @@
       <section class="panel">
         <div class="panel-header">
           <div><span class="eyebrow">Current positions</span><h2>Holdings and benchmark behavior</h2></div>
-          <button id="addLotButton" class="button button-secondary">+ Add entry</button>
+          <button id="addLotButton" class="button button-secondary">+ Add stock / average</button>
         </div>
         <div class="table-wrap"><table>
-          <thead><tr><th>Symbol</th><th class="number">Weight</th><th class="number">Market value</th><th class="number">Unrealized P&amp;L</th><th class="number">Ann. return</th><th class="number">Volatility</th><th class="number">Beta</th><th class="number">Alpha</th><th></th></tr></thead>
+          <thead><tr><th>Stock</th><th class="number">Units</th><th class="number">Weight</th><th class="number">Market value</th><th class="number">Unrealized P&amp;L</th><th class="number">Realized P&amp;L</th><th class="number">Ann. return</th><th class="number">Beta</th><th></th></tr></thead>
           <tbody id="holdingsTable"></tbody>
         </table></div>
+      </section>
+
+      <section class="panel" id="stockAnalysisPanel">
+        <div class="panel-header">
+          <div><span class="eyebrow">Individual stock analysis</span><h2 id="stockAnalysisTitle">Select a holding</h2></div>
+          <div id="stockSelector" class="stock-selector" role="tablist"></div>
+        </div>
+        <div id="stockAnalysisSummary" class="stock-summary"></div>
+        <div id="stockMetricLedger" class="metric-ledger stock-metrics"></div>
+      </section>
+
+      <section class="panel realized-panel">
+        <div class="panel-header">
+          <div><span class="eyebrow">Closed units / FIFO</span><h2>Realized P&amp;L</h2></div>
+          <div class="period-controls">
+            <select id="realizedPeriod" aria-label="Realized profit period">
+              <option value="all">All time</option>
+              <option value="quarter">Current quarter</option>
+              <option value="fiscal_year">Current FY</option>
+              <option value="custom">Custom dates</option>
+            </select>
+            <div id="customPeriod" class="custom-period hidden">
+              <input id="realizedStart" placeholder="DD/MM/YYYY" inputmode="numeric" aria-label="Realized period start">
+              <span>to</span>
+              <input id="realizedEnd" placeholder="DD/MM/YYYY" inputmode="numeric" aria-label="Realized period end">
+              <button id="applyRealizedPeriod" class="button button-secondary" type="button">Apply</button>
+            </div>
+          </div>
+        </div>
+        <div id="realizedSummary" class="realized-summary"></div>
       </section>
 
       <div class="two-column lower-grid">
@@ -85,11 +115,16 @@
           <div id="lotsTable" class="lot-list"></div>
         </section>
         <section class="panel">
+          <div class="panel-header"><div><span class="eyebrow">Sale events</span><h2>Realized ledger</h2></div><span id="saleCount" class="pill">0 sales</span></div>
+          <div id="salesTable" class="lot-list"></div>
+        </section>
+      </div>
+
+      <section class="panel">
           <div class="panel-header"><div><span class="eyebrow">Traceability</span><h2>Market-data provenance</h2></div></div>
           <div id="provenanceList" class="provenance-list"></div>
           <div id="warningList" class="warning-list"></div>
-        </section>
-      </div>
+      </section>
     </main>
   </div>
 
@@ -106,12 +141,27 @@
 
   <dialog id="lotDialog">
     <form id="lotForm" method="dialog">
-      <div class="dialog-header"><div><span class="eyebrow">Capital entry</span><h2 id="lotDialogTitle">Add dated lot</h2></div><button type="button" class="icon-button close-dialog" aria-label="Close">×</button></div>
+      <div class="dialog-header"><div><span class="eyebrow">Buy / average entry</span><h2 id="lotDialogTitle">Add stock entry</h2></div><button type="button" class="icon-button close-dialog" aria-label="Close">×</button></div>
       <input type="hidden" id="lotId">
-      <div class="form-row"><label>Yahoo symbol<input id="lotSymbol" required placeholder="RELIANCE.NS"></label><label>Entry date<input id="lotDate" type="date" required></label></div>
+      <div class="form-row"><label>Stock / ETF name<input id="lotAssetName" maxlength="120" placeholder="Motilal Oswal Nifty Realty ETF"></label><label>Yahoo symbol<input id="lotSymbol" required placeholder="MOREALTY.NS"></label></div>
+      <label>Buy date<div class="date-entry"><input id="lotDateText" required placeholder="DD/MM/YYYY" inputmode="numeric"><input id="lotDatePicker" type="date" aria-label="Choose buy date"></div></label>
       <div class="form-row"><label>Quantity<input id="lotQuantity" type="number" min="0.00000001" step="any" required></label><label>Entry price<input id="lotPrice" type="number" min="0.00000001" step="any" required></label></div>
-      <div class="form-row"><label>Fees<input id="lotFees" type="number" min="0" step="any" value="0" required></label><label>Note<input id="lotNote" maxlength="300"></label></div>
+      <label>Why I bought / notes<textarea id="lotNote" rows="4" maxlength="2000" placeholder="Thesis, setup, risks, expected role in the portfolio…"></textarea></label>
+      <label>Fees<input id="lotFees" type="number" min="0" step="any" value="0" required></label>
       <div class="dialog-actions"><button type="button" id="deleteLotButton" class="button button-danger hidden">Delete entry</button><span class="spacer"></span><button type="button" class="button button-secondary close-dialog">Cancel</button><button type="submit" class="button button-primary">Save entry</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="saleDialog">
+    <form id="saleForm" method="dialog">
+      <div class="dialog-header"><div><span class="eyebrow">Partial or full exit</span><h2 id="saleDialogTitle">Record sale</h2></div><button type="button" class="icon-button close-dialog" aria-label="Close">×</button></div>
+      <input type="hidden" id="saleId">
+      <label>Yahoo symbol<input id="saleSymbol" required readonly></label>
+      <div class="form-row"><label>Sale date<div class="date-entry"><input id="saleDateText" required placeholder="DD/MM/YYYY" inputmode="numeric"><input id="saleDatePicker" type="date" aria-label="Choose sale date"></div></label><label>Local time<input id="saleTime" type="time" step="60" required></label></div>
+      <div class="form-row"><label>Units sold<input id="saleQuantity" type="number" min="0.00000001" step="any" required></label><label>Sale price<input id="salePrice" type="number" min="0.00000001" step="any" required></label></div>
+      <label>Sale note<textarea id="saleNote" rows="3" maxlength="2000" placeholder="Reason for exit, what changed, lesson…"></textarea></label>
+      <label>Fees<input id="saleFees" type="number" min="0" step="any" value="0" required></label>
+      <div class="dialog-actions"><button type="button" id="deleteSaleButton" class="button button-danger hidden">Delete sale</button><span class="spacer"></span><button type="button" class="button button-secondary close-dialog">Cancel</button><button type="submit" class="button button-primary">Save sale</button></div>
     </form>
   </dialog>
 

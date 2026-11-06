@@ -14,6 +14,10 @@
 - Numerical fixtures state periods per year, risk-free convention, confidence,
   price adjustment, and alignment rules.
 
+G2 adds deterministic sale-ledger, migration, partial-symbol, later-inception,
+provider-retry, and UI-contract coverage. Browser JavaScript receives an
+independent syntax check with `node --check`.
+
 ## Recorded checks — 2026-11-05 12:46+05:30
 
 | Check | Result |
@@ -30,4 +34,17 @@ The test client emitted one upstream deprecation warning from FastAPI's
 re-exported Starlette `TestClient` concerning a future `httpx2` migration. It
 does not affect the application runtime; dependency migration is tracked in
 [`known-issues.md`](known-issues.md).
+
+## Recorded checks — 2026-11-06 12:08+05:30
+
+| Check | Result |
+|---|---|
+| `ruff format --check .` | Passed; 35 files |
+| `ruff check .` | Passed |
+| `mypy src` | Passed in strict mode; 14 source files |
+| `pytest` | 20 passed; one unchanged PA-ISSUE-001 warning |
+| `node --check src/quant_portfolio_analytics/static/app.js` | Passed |
+| Live `MOREALTY.NS` download | 651 rows; 18/03/2024–06/11/2026 |
+| Real `koushikGroww` snapshot | Passed; 6 holdings, 0 errors, non-partial; `MOREALTY.NS` 110 units and 34 methods |
+| Browser composed page | Passed; buy/sale entry surfaces, DD/MM dates, stock ledger, realized selector, transaction lists, and provenance rendered |
 

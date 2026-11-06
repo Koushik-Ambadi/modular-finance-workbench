@@ -3,7 +3,7 @@
 ## Responsibility
 
 - Module ID: PA-DATA
-- Status: G2 implementation in progress
+- Status: G2 verified
 - Ownership: validate and persist portfolios/buy lots/sale events, normalize provider bars, and
   satisfy date coverage from compatible cache before network download.
 - Public boundary: repositories plus `CachedMarketDataService`.
@@ -26,6 +26,10 @@ separate sale-event table. Buy history is never overwritten to represent a
 sale. Ledger validation runs before sale creation/update and before a buy edit
 or deletion that could invalidate later sales. One empty Yahoo response is
 retried once; acquisition failures are isolated per symbol by the service.
+Normal cache reads extend a missing tail but accept and label a later available
+start instead of repeatedly requesting a likely pre-inception head gap. An
+explicit force refresh re-requests the full interval when older coverage is
+actually needed.
 
 `tests/test_storage_and_cache.py` verifies independent portfolios, multiple
 entries for one symbol, update/delete/cascade-facing repository behavior, a

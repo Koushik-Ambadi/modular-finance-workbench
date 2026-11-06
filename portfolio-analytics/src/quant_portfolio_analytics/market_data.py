@@ -45,7 +45,7 @@ class YahooFinanceProvider:
                     repair=False,
                     progress=False,
                     threads=False,
-                    timeout=15,
+                    timeout=8,
                     multi_level_index=False,
                 )
                 raw = candidate if candidate is not None else None
@@ -91,6 +91,7 @@ class MarketDataResult:
     available_start: date
     available_end: date
     downloaded_rows: int
+    warning: str | None = None
 
 
 class CachedMarketDataService:
@@ -115,19 +116,25 @@ class CachedMarketDataService:
         if force or coverage is None:
             ranges.append((start, end))
         else:
-            available_start, available_end, _ = coverage
-            acceptable_start = start + timedelta(days=self.stale_tolerance_days)
-            if available_start > acceptable_start:
-                ranges.append((start, available_start - timedelta(days=1)))
+            _, available_end, _ = coverage
             acceptable_end = end - timedelta(days=self.stale_tolerance_days)
             if available_end < acceptable_end:
                 ranges.append((available_end + timedelta(days=1), end))
 
         downloaded_rows = 0
+        fetch_warnings: list[str] = []
         for range_start, range_end in ranges:
             if range_start > range_end:
                 continue
-            downloaded = self.provider.download(symbol, range_start, range_end)
+            try:
+                downloaded = self.provider.download(symbol, range_start, range_end)
+            except MarketDataError as exc:
+                if coverage is None:
+                    raise
+                fetch_warnings.append(
+                    f"Could not fill {range_start.isoformat()} to {range_end.isoformat()}: {exc}"
+                )
+                continue
             downloaded_rows += self.repository.upsert(symbol, downloaded, self.provider.source_id)
 
         frame = self.repository.load(symbol, start, end)
@@ -135,16 +142,26 @@ class CachedMarketDataService:
             raise MarketDataError(f"No cached market data is available for {symbol}")
         available_start = pd.Timestamp(frame.index.min()).date()
         available_end = pd.Timestamp(frame.index.max()).date()
+        coverage_warnings = list(fetch_warnings)
         if available_start > start + timedelta(days=self.stale_tolerance_days):
-            raise MarketDataError(
-                f"{symbol} coverage begins {available_start.isoformat()}, "
-                f"after requested {start.isoformat()}"
+            coverage_warnings.append(
+                f"History begins {available_start.isoformat()} rather than requested "
+                f"{start.isoformat()}; this may reflect instrument inception"
             )
-        cache_status = (
-            "refresh"
-            if force
-            else ("miss" if coverage is None else ("extended" if ranges else "hit"))
-        )
+        acceptable_end = end - timedelta(days=self.stale_tolerance_days)
+        if available_end < acceptable_end:
+            coverage_warnings.append(
+                f"Latest stored session {available_end.isoformat()} is older than requested "
+                f"{end.isoformat()}"
+            )
+        if coverage_warnings:
+            cache_status = "partial"
+        else:
+            cache_status = (
+                "refresh"
+                if force
+                else ("miss" if coverage is None else ("extended" if ranges else "hit"))
+            )
         return MarketDataResult(
             symbol=symbol,
             frame=frame,
@@ -155,4 +172,5 @@ class CachedMarketDataService:
             available_start=available_start,
             available_end=available_end,
             downloaded_rows=downloaded_rows,
+            warning="; ".join(dict.fromkeys(coverage_warnings)) or None,
         )

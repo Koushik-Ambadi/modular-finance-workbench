@@ -17,3 +17,23 @@
   version, provider semantics drift, or the accepted deployment boundary grows.
 - Shared contribution: quantitative portfolio analytics guidance committed and
   published as skills proposal revision `cb93030`.
+
+## G2 — Daily-use transaction ledger and resilient analysis
+
+- Completed: 2026-11-06
+- Scope delivered: stock-name/thesis-aware buy and average entries; timezone-
+  aware partial/full sale events; FIFO realized P&L and period selection;
+  sale-adjusted time-weighted returns; full per-stock metric UI; consistent
+  dates; asynchronous portfolio switching; isolated and concurrent symbol
+  acquisition; later-inception/cache fallback behavior.
+- Evidence: 20 deterministic tests, Ruff, strict mypy, JavaScript syntax check,
+  live Yahoo verification, real `koushikGroww` six-holding snapshot, and
+  composed browser inspection.
+- Defect closure: PA-ISSUE-005 records the `MOREALTY.NS` reproduction, root
+  cause, regression tests, and real closure evidence.
+- Shared contribution: post-inception coverage, stale-cache fallback, and
+  per-symbol isolation guidance validated and published as skills `da217fb`.
+- Accepted boundaries: sales are FIFO withdrawals; no retained cash, dividends,
+  tax accounting, corporate actions, shorts, or alternative lot selection.
+- Next decision: select a later finance-kit gate from observed daily use;
+  cross-portfolio grouping is documented but not yet implemented.

@@ -319,6 +319,7 @@ class AnalyticsEngine:
                 "available_start": result.available_start.isoformat(),
                 "available_end": result.available_end.isoformat(),
                 "downloaded_rows": result.downloaded_rows,
+                "warning": result.warning,
             }
             for result in market_data.values()
         ]
@@ -339,6 +340,11 @@ class AnalyticsEngine:
             for result in market_data.values()
             if result.available_end < datetime.now(UTC).date()
         ]
+        warnings.extend(
+            f"{result.symbol}: {result.warning}"
+            for result in market_data.values()
+            if result.warning
+        )
         warnings.extend(f"{symbol}: {error}" for symbol, error in errors.items())
         valued_rows = [row for row in positions if row["market_value"] is not None]
         unavailable_open_rows = [

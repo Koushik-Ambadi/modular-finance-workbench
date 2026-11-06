@@ -10,7 +10,7 @@
 ## Responsibility
 
 - Module ID: PA-ANALYTICS
-- Status: G2 implementation in progress
+- Status: G2 verified
 - Ownership: construct transaction-aware portfolio series, reuse aligned facts,
   calculate versioned facts/derived metrics, and emit labeled heuristics.
 - Non-goals: data download, persistence, UI rendering, prediction, or trade advice.

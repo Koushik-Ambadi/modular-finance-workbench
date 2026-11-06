@@ -31,7 +31,7 @@
 
 ## Gate G2 — Daily-use transaction ledger and resilient analysis
 
-- Status: active on 2026-11-06
+- Status: complete on 2026-11-06
 - Goal: make the portfolio product reliable for daily entry, averaging, partial
   sales, realized P&L review, and per-stock investigation even when one market
   symbol is unavailable.
@@ -51,6 +51,10 @@
   stock-detail surfaces.
 - Stop condition: all supported ledger paths reconcile and one unavailable
   ticker no longer prevents the remaining portfolio from rendering.
+- Closure: 20 deterministic tests and static gates passed; live provider and
+  real six-holding portfolio checks passed; `MOREALTY.NS` used its valid
+  post-inception cache and emitted all stock methods; the composed dashboard was
+  inspected in a browser. See `evidence.md` and `history/milestones.md`.
 
 ## Finance-kit direction after G2
 
