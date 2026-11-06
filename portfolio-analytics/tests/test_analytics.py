@@ -7,10 +7,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from quant_portfolio_analytics.analytics.accounting import build_fifo_ledger
 from quant_portfolio_analytics.analytics.engine import build_portfolio_series
 from quant_portfolio_analytics.analytics.facts import ReturnFacts
 from quant_portfolio_analytics.analytics.metrics import metric_snapshot, point_returns
-from quant_portfolio_analytics.domain import Lot
+from quant_portfolio_analytics.domain import Lot, Sale
 
 
 def lot(entry_date: date, quantity: str, price: str) -> Lot:
@@ -19,6 +20,7 @@ def lot(entry_date: date, quantity: str, price: str) -> Lot:
         id=f"lot-{entry_date}-{quantity}",
         portfolio_id="portfolio-1",
         symbol="TEST",
+        asset_name="Test asset",
         entry_date=entry_date,
         quantity=Decimal(quantity),
         entry_price=Decimal(price),
@@ -26,6 +28,21 @@ def lot(entry_date: date, quantity: str, price: str) -> Lot:
         note="",
         created_at=now,
         updated_at=now,
+    )
+
+
+def sale(sold_at: datetime, quantity: str, price: str, fees: str = "0") -> Sale:
+    return Sale(
+        id=f"sale-{sold_at}-{quantity}",
+        portfolio_id="portfolio-1",
+        symbol="TEST",
+        sold_at=sold_at,
+        quantity=Decimal(quantity),
+        sale_price=Decimal(price),
+        fees=Decimal(fees),
+        note="",
+        created_at=sold_at,
+        updated_at=sold_at,
     )
 
 
@@ -37,7 +54,7 @@ def test_contribution_is_not_misclassified_as_return() -> None:
         prices,
     )
     assert series.value.tolist() == [100.0, 220.0, 242.0]
-    assert series.contributions.tolist() == [100.0, 110.0, 0.0]
+    assert series.external_flows.tolist() == [100.0, 110.0, 0.0]
     assert series.returns.tolist() == pytest.approx([0.10, 0.10])
 
 
@@ -52,6 +69,30 @@ def test_reusable_facts_match_hand_checkable_values() -> None:
     assert facts.r_squared == pytest.approx(facts.correlation**2)
     assert facts.wealth is facts.wealth
     assert facts.aligned is facts.aligned
+
+
+def test_fifo_partial_sale_preserves_remaining_cost_and_realizes_fees() -> None:
+    first = lot(date(2026, 1, 2), "10", "100")
+    first = first.model_copy(update={"fees": Decimal("10")})
+    second = lot(date(2026, 1, 5), "5", "120")
+    event = sale(datetime(2026, 1, 6, 10, tzinfo=UTC), "12", "150", "12")
+    ledger = build_fifo_ledger([first, second], [event])
+    realized = ledger.realized_sales[0]
+    assert realized.cost_basis == pytest.approx(10 * 101 + 2 * 120)
+    assert realized.net_proceeds == pytest.approx(12 * 150 - 12)
+    assert realized.realized_pnl == pytest.approx(538)
+    assert ledger.positions["TEST"].quantity == pytest.approx(3)
+    assert ledger.positions["TEST"].cost_basis == pytest.approx(360)
+
+
+def test_sale_proceeds_are_external_withdrawal_in_daily_return() -> None:
+    index = pd.to_datetime(["2026-01-02", "2026-01-05", "2026-01-06"])
+    prices = {"TEST": pd.Series([100.0, 110.0, 121.0], index=index)}
+    event = sale(datetime(2026, 1, 5, 10, tzinfo=UTC), "1", "110")
+    series = build_portfolio_series([lot(date(2026, 1, 2), "2", "100")], prices, [event])
+    assert series.value.tolist() == [200.0, 110.0, 121.0]
+    assert series.external_flows.tolist() == [200.0, -110.0, 0.0]
+    assert series.returns.tolist() == pytest.approx([0.10, 0.10])
 
 
 def test_metric_layers_are_explicit_and_unknown_is_not_zero() -> None:

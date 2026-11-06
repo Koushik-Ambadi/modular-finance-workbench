@@ -32,23 +32,33 @@ class YahooFinanceProvider:
             yf.set_tz_cache_location(str(cache_location))
 
     def download(self, symbol: str, start: date, end: date) -> pd.DataFrame:
-        try:
-            raw = yf.download(
-                symbol,
-                start=start.isoformat(),
-                end=(end + timedelta(days=1)).isoformat(),
-                auto_adjust=True,
-                actions=False,
-                repair=False,
-                progress=False,
-                threads=False,
-                timeout=15,
-                multi_level_index=False,
-            )
-        except Exception as exc:  # provider exceptions vary by yfinance release
-            raise MarketDataError(f"Yahoo download failed for {symbol}: {exc}") from exc
+        raw: pd.DataFrame | None = None
+        last_error: Exception | None = None
+        for _attempt in range(2):
+            try:
+                candidate = yf.download(
+                    symbol,
+                    start=start.isoformat(),
+                    end=(end + timedelta(days=1)).isoformat(),
+                    auto_adjust=True,
+                    actions=False,
+                    repair=False,
+                    progress=False,
+                    threads=False,
+                    timeout=15,
+                    multi_level_index=False,
+                )
+                raw = candidate if candidate is not None else None
+                if raw is not None and not raw.empty:
+                    break
+            except Exception as exc:  # provider exceptions vary by yfinance release
+                last_error = exc
         if raw is None or raw.empty:
-            raise MarketDataError(f"Yahoo returned no daily data for {symbol}")
+            if last_error is not None:
+                raise MarketDataError(
+                    f"Yahoo download failed for {symbol} after 2 attempts: {last_error}"
+                ) from last_error
+            raise MarketDataError(f"Yahoo returned no daily data for {symbol} after 2 attempts")
         frame = raw.copy()
         if isinstance(frame.columns, pd.MultiIndex):
             frame.columns = frame.columns.get_level_values(0)

@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from quant_portfolio_analytics.api import create_app
 from quant_portfolio_analytics.config import Settings
+from quant_portfolio_analytics.market_data import MarketDataError
 
 
 class FakeProvider:
@@ -35,6 +36,13 @@ class FakeProvider:
         )
 
 
+class OneFailedSymbolProvider(FakeProvider):
+    def download(self, symbol: str, start: date, end: date) -> pd.DataFrame:
+        if symbol == "SUNPHARMA.NS":
+            raise MarketDataError("simulated unavailable ETF")
+        return super().download(symbol, start, end)
+
+
 def test_primary_api_flow_and_cache_reuse(tmp_path: Path) -> None:
     provider = FakeProvider()
     settings = Settings(database_path=tmp_path / "api.sqlite3", cache_stale_days=4)
@@ -51,7 +59,7 @@ def test_primary_api_flow_and_cache_reuse(tmp_path: Path) -> None:
         first = client.get(f"/api/portfolios/{portfolio_id}/analytics")
         assert first.status_code == 200, first.text
         snapshot = first.json()
-        assert snapshot["schema_version"] == "portfolio-analytics-snapshot@1.0.0"
+        assert snapshot["schema_version"] == "portfolio-analytics-snapshot@1.1.0"
         assert {item["category"] for item in snapshot["portfolio_metrics"]} == {"fact", "derived"}
         assert {item["category"] for item in snapshot["heuristics"]} <= {"heuristic"}
         call_count = len(provider.calls)
@@ -75,6 +83,7 @@ def test_create_edit_and_delete_lot(tmp_path: Path) -> None:
         ).json()
         payload = {
             "symbol": "AAPL",
+            "asset_name": "Apple",
             "entry_date": "2025-01-02",
             "quantity": "2",
             "entry_price": "180",
@@ -89,3 +98,77 @@ def test_create_edit_and_delete_lot(tmp_path: Path) -> None:
         assert updated.status_code == 200
         assert updated.json()["quantity"] == "3"
         assert client.delete(f"/api/lots/{lot['id']}").status_code == 204
+
+
+def test_partial_sale_fifo_and_oversell_rejection(tmp_path: Path) -> None:
+    app = create_app(
+        Settings(database_path=tmp_path / "sales.sqlite3"), FakeProvider(), seed_demo=False
+    )
+    with TestClient(app) as client:
+        portfolio = client.post(
+            "/api/portfolios",
+            json={
+                "name": "Sales",
+                "benchmark_symbol": "^GSPC",
+                "currency": "USD",
+                "description": "",
+            },
+        ).json()
+        for entry_date, quantity, price in (
+            ("2025-01-02", "10", "100"),
+            ("2025-02-03", "5", "120"),
+        ):
+            response = client.post(
+                f"/api/portfolios/{portfolio['id']}/lots",
+                json={
+                    "symbol": "AAPL",
+                    "asset_name": "Apple",
+                    "entry_date": entry_date,
+                    "quantity": quantity,
+                    "entry_price": price,
+                    "fees": "0",
+                    "note": "buy thesis",
+                },
+            )
+            assert response.status_code == 201
+        sale_payload = {
+            "symbol": "AAPL",
+            "sold_at": "2026-11-05T10:30:00+05:30",
+            "quantity": "12",
+            "sale_price": "150",
+            "fees": "12",
+            "note": "partial exit",
+        }
+        created = client.post(f"/api/portfolios/{portfolio['id']}/sales", json=sale_payload)
+        assert created.status_code == 201, created.text
+        oversell = {**sale_payload, "quantity": "4", "sold_at": "2026-11-05T11:00:00+05:30"}
+        rejected = client.post(f"/api/portfolios/{portfolio['id']}/sales", json=oversell)
+        assert rejected.status_code == 422
+        detail = client.get(f"/api/portfolios/{portfolio['id']}").json()
+        assert len(detail["sales"]) == 1
+        snapshot = client.get(
+            f"/api/portfolios/{portfolio['id']}/analytics?realized_period=fiscal_year"
+        ).json()
+        holding = next(item for item in snapshot["holdings"] if item["symbol"] == "AAPL")
+        assert holding["quantity"] == 3
+        assert holding["realized_pnl"] == 548
+        assert snapshot["realized"]["all_time"]["sale_count"] == 1
+
+
+def test_one_failed_symbol_keeps_available_portfolio_analytics(tmp_path: Path) -> None:
+    app = create_app(
+        Settings(database_path=tmp_path / "partial.sqlite3"), OneFailedSymbolProvider()
+    )
+    with TestClient(app) as client:
+        portfolio_id = client.get("/api/portfolios").json()[0]["id"]
+        response = client.get(f"/api/portfolios/{portfolio_id}/analytics")
+        assert response.status_code == 200, response.text
+        snapshot = response.json()
+        failed = next(item for item in snapshot["holdings"] if item["symbol"] == "SUNPHARMA.NS")
+        assert failed["status"] == "unavailable"
+        assert failed["metrics"] == []
+        assert snapshot["summary"]["partial_valuation"] is True
+        assert any(
+            item["symbol"] == "SUNPHARMA.NS" and item["cache_status"] == "error"
+            for item in snapshot["market_data"]
+        )

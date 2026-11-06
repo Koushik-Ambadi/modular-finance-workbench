@@ -5,7 +5,9 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import date
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import FastAPI, HTTPException, Query, Response, status
 from fastapi.responses import FileResponse
@@ -22,9 +24,12 @@ from .domain import (
     PortfolioCreate,
     PortfolioDetail,
     PortfolioUpdate,
+    Sale,
+    SaleCreate,
+    SaleUpdate,
 )
 from .market_data import MarketDataError, MarketDataProvider, YahooFinanceProvider
-from .service import NotFoundError, PortfolioAnalyticsService
+from .service import NotFoundError, PortfolioAnalyticsService, RealizedPeriod
 from .storage import seed_dummy_portfolio
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -123,14 +128,21 @@ def create_app(
 
     @application.put("/api/lots/{lot_id}", response_model=Lot)
     def update_lot(lot_id: str, payload: LotUpdate) -> Lot:
-        result = service.lots.update(lot_id, payload)
+        try:
+            result = service.update_lot(lot_id, payload)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         if result is None:
             raise HTTPException(status_code=404, detail="Lot not found")
         return result
 
     @application.delete("/api/lots/{lot_id}", status_code=status.HTTP_204_NO_CONTENT)
     def delete_lot(lot_id: str) -> Response:
-        if not service.lots.delete(lot_id):
+        try:
+            deleted = service.delete_lot(lot_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if not deleted:
             raise HTTPException(status_code=404, detail="Lot not found")
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -141,8 +153,41 @@ def create_app(
     def delete_symbol(portfolio_id: str, symbol: str) -> Response:
         if service.portfolios.get(portfolio_id) is None:
             raise HTTPException(status_code=404, detail="Portfolio not found")
-        if service.lots.delete_symbol(portfolio_id, symbol) == 0:
+        try:
+            deleted = service.delete_symbol(portfolio_id, symbol)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if deleted == 0:
             raise HTTPException(status_code=404, detail="Symbol not found in portfolio")
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    @application.post(
+        "/api/portfolios/{portfolio_id}/sales",
+        response_model=Sale,
+        status_code=status.HTTP_201_CREATED,
+    )
+    def create_sale(portfolio_id: str, payload: SaleCreate) -> Sale:
+        if service.portfolios.get(portfolio_id) is None:
+            raise HTTPException(status_code=404, detail="Portfolio not found")
+        try:
+            return service.create_sale(portfolio_id, payload)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @application.put("/api/sales/{sale_id}", response_model=Sale)
+    def update_sale(sale_id: str, payload: SaleUpdate) -> Sale:
+        try:
+            result = service.update_sale(sale_id, payload)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if result is None:
+            raise HTTPException(status_code=404, detail="Sale not found")
+        return result
+
+    @application.delete("/api/sales/{sale_id}", status_code=status.HTTP_204_NO_CONTENT)
+    def delete_sale(sale_id: str) -> Response:
+        if not service.delete_sale(sale_id):
+            raise HTTPException(status_code=404, detail="Sale not found")
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     def run_analysis(
@@ -151,6 +196,9 @@ def create_app(
         risk_free_rate: float,
         confidence_level: float,
         force_refresh: bool,
+        realized_period: RealizedPeriod,
+        realized_start: date | None,
+        realized_end: date | None,
     ) -> dict[str, object]:
         try:
             return service.analyze(
@@ -159,6 +207,9 @@ def create_app(
                 risk_free_rate=risk_free_rate,
                 confidence_level=confidence_level,
                 force_refresh=force_refresh,
+                realized_period=realized_period,
+                realized_start=realized_start,
+                realized_end=realized_end,
             )
         except NotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -171,8 +222,20 @@ def create_app(
         lookback_years: int = Query(default=5, ge=1, le=20),
         risk_free_rate: float = Query(default=0.06, ge=-0.25, le=1.0),
         confidence_level: float = Query(default=0.95, gt=0.5, lt=1.0),
+        realized_period: Annotated[RealizedPeriod, Query()] = "all",
+        realized_start: Annotated[date | None, Query()] = None,
+        realized_end: Annotated[date | None, Query()] = None,
     ) -> dict[str, object]:
-        return run_analysis(portfolio_id, lookback_years, risk_free_rate, confidence_level, False)
+        return run_analysis(
+            portfolio_id,
+            lookback_years,
+            risk_free_rate,
+            confidence_level,
+            False,
+            realized_period,
+            realized_start,
+            realized_end,
+        )
 
     @application.post("/api/portfolios/{portfolio_id}/refresh")
     def refresh(
@@ -180,8 +243,20 @@ def create_app(
         lookback_years: int = Query(default=5, ge=1, le=20),
         risk_free_rate: float = Query(default=0.06, ge=-0.25, le=1.0),
         confidence_level: float = Query(default=0.95, gt=0.5, lt=1.0),
+        realized_period: Annotated[RealizedPeriod, Query()] = "all",
+        realized_start: Annotated[date | None, Query()] = None,
+        realized_end: Annotated[date | None, Query()] = None,
     ) -> dict[str, object]:
-        return run_analysis(portfolio_id, lookback_years, risk_free_rate, confidence_level, True)
+        return run_analysis(
+            portfolio_id,
+            lookback_years,
+            risk_free_rate,
+            confidence_level,
+            True,
+            realized_period,
+            realized_start,
+            realized_end,
+        )
 
     return application
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sqlite3
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -151,3 +152,56 @@ def test_yahoo_download_avoids_optional_repair_dependency(tmp_path: Path) -> Non
         result = provider.download("TEST", date(2026, 1, 1), date(2026, 1, 6))
     assert len(result) == 2
     assert fetch.call_args.kwargs["repair"] is False
+
+
+def test_yahoo_download_retries_one_empty_response(tmp_path: Path) -> None:
+    index = pd.to_datetime(["2026-01-02", "2026-01-05"])
+    downloaded = pd.DataFrame(
+        {
+            "Open": [100.0, 101.0],
+            "High": [101.0, 102.0],
+            "Low": [99.0, 100.0],
+            "Close": [100.5, 101.5],
+            "Volume": [1000.0, 1100.0],
+        },
+        index=index,
+    )
+    with (
+        patch("quant_portfolio_analytics.market_data.yf.set_tz_cache_location"),
+        patch(
+            "quant_portfolio_analytics.market_data.yf.download",
+            side_effect=[pd.DataFrame(), downloaded],
+        ) as fetch,
+    ):
+        provider = YahooFinanceProvider(tmp_path / "yf")
+        result = provider.download("TEST", date(2026, 1, 1), date(2026, 1, 6))
+    assert len(result) == 2
+    assert fetch.call_count == 2
+
+
+def test_initialize_migrates_existing_lots_with_asset_name(tmp_path: Path) -> None:
+    path = tmp_path / "legacy.sqlite3"
+    with sqlite3.connect(path) as connection:
+        connection.executescript(
+            """
+            CREATE TABLE portfolios (
+                id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, benchmark_symbol TEXT NOT NULL,
+                currency TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+            );
+            CREATE TABLE lots (
+                id TEXT PRIMARY KEY, portfolio_id TEXT NOT NULL, symbol TEXT NOT NULL,
+                entry_date TEXT NOT NULL, quantity TEXT NOT NULL, entry_price TEXT NOT NULL,
+                fees TEXT NOT NULL DEFAULT '0', note TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+            );
+            """
+        )
+    Database(path).initialize()
+    with sqlite3.connect(path) as connection:
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(lots)")}
+        sales_table = connection.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='sales'"
+        ).fetchone()
+    assert "asset_name" in columns
+    assert sales_table is not None

@@ -21,30 +21,56 @@ value is:
 
 `V_t = Σ_i(q_i,t × P_i,t)`
 
-An entry creates capital flow `CF_t = quantity × entry_price + fees`. The
-flow-adjusted daily portfolio return is:
+An entry creates positive external flow
+`CF_buy = quantity × entry_price + fees`. A sale reduces modeled quantity and
+creates negative external flow
+`CF_sell = -(quantity × sale_price - sale_fees)`. Net daily external flow is the
+sum of those events. The flow-adjusted daily portfolio return is:
 
 `r_t = (V_t - V_(t-1) - CF_t) / V_(t-1)`
 
-This assumes the entry contribution occurs at the daily valuation boundary. It
-prevents a new cash contribution from appearing as investment performance. It
-does not model cash balances, dividends as cash, sells, withdrawals, taxes, FX,
-or intraday execution. The first valued day and any transition from zero value
-have no return.
+This assumes buys and sales take effect at the first daily valuation on or after
+their calendar date. It prevents contributions and withdrawn sale proceeds from
+appearing as investment performance. G2 does not retain sale proceeds as a cash
+position; dividends, taxes, FX, corporate actions, shorts, and intraday
+valuation remain outside the method. The first valued day has no return.
 
 ### Position facts
 
 | Value | Formula / unit | Meaning and interpretation limit |
 |---|---|---|
-| Quantity | sum of lot quantities / shares | Open modeled shares; G1 lots are entries only. |
-| Cost basis | `Σ(quantity × entry_price + fees)` / portfolio currency | Capital assigned to current modeled lots; not a tax basis. |
-| Average entry price | cost basis / quantity / currency per share | Includes fees; compare with current price cautiously after corporate actions. |
+| Quantity | acquired units minus FIFO-matched sale units / shares | Current modeled shares; cannot be negative. |
+| Cost basis | cost of remaining FIFO units, including allocated buy fees / portfolio currency | Current modeled acquisition cost; not a jurisdictional tax basis. |
+| Average entry price | remaining FIFO cost basis / quantity / currency per share | Includes allocated buy fees; compare cautiously after corporate actions. |
 | Market value | quantity × latest adjusted close / currency | Latest cached daily value, not a live executable quote. |
 | Unrealized P&L | market value - cost basis / currency | Open-position arithmetic; excludes dividends, tax, FX, and realized activity. |
 | Unrealized P&L ratio | unrealized P&L / cost basis / ratio | Capital-relative open change, not time weighted. |
 | Weight | holding market value / portfolio market value / ratio | Current modeled concentration. |
 | Herfindahl index | `Σ weight_i²` / ratio | 1.0 is one position; smaller values imply more even weights, not necessarily risk diversification. |
 | Effective positions | `1 / HHI` / number | Equivalent count of equally weighted positions; ignores correlations and factor exposures. |
+
+### FIFO realized-sale facts
+
+Sales are matched to eligible acquisition units ordered by entry date, creation
+time, and stable lot identity. Buy fees are included in each lot's unit cost.
+For sale `s`:
+
+- `gross proceeds = units sold × sale price`;
+- `net proceeds = gross proceeds - sale fees`;
+- `matched cost = Σ(matched units × FIFO lot unit cost)`;
+- `realized P&L = net proceeds - matched cost`;
+- `realized P&L ratio = realized P&L / matched cost`.
+
+All-time realized P&L sums every sale event. Current-quarter uses calendar
+quarters. Current fiscal year uses 1 April through the snapshot date. Custom
+ranges include sale timestamps whose local calendar dates are within both
+bounds. These are deterministic portfolio records, not tax calculations; tax
+lot selection, wash-sale rules, and jurisdiction-specific treatment are absent.
+
+If a tracked symbol lacks prices, its open quantity and cost remain visible but
+its market value, unrealized P&L, weight, and price-derived metrics are null.
+Portfolio valuation is labeled partial and aggregates only valued open units;
+the failed symbol and provider error remain in provenance.
 
 ## Return and path facts
 

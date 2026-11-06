@@ -13,7 +13,17 @@ from uuid import uuid4
 
 import pandas as pd
 
-from .domain import Lot, LotCreate, LotUpdate, Portfolio, PortfolioCreate, PortfolioUpdate
+from .domain import (
+    Lot,
+    LotCreate,
+    LotUpdate,
+    Portfolio,
+    PortfolioCreate,
+    PortfolioUpdate,
+    Sale,
+    SaleCreate,
+    SaleUpdate,
+)
 
 
 def _utc_now() -> str:
@@ -43,6 +53,7 @@ class Database:
                     id TEXT PRIMARY KEY,
                     portfolio_id TEXT NOT NULL REFERENCES portfolios(id) ON DELETE CASCADE,
                     symbol TEXT NOT NULL,
+                    asset_name TEXT NOT NULL DEFAULT '',
                     entry_date TEXT NOT NULL,
                     quantity TEXT NOT NULL,
                     entry_price TEXT NOT NULL,
@@ -53,6 +64,21 @@ class Database:
                 );
                 CREATE INDEX IF NOT EXISTS idx_lots_portfolio_symbol_date
                     ON lots(portfolio_id, symbol, entry_date);
+
+                CREATE TABLE IF NOT EXISTS sales (
+                    id TEXT PRIMARY KEY,
+                    portfolio_id TEXT NOT NULL REFERENCES portfolios(id) ON DELETE CASCADE,
+                    symbol TEXT NOT NULL,
+                    sold_at TEXT NOT NULL,
+                    quantity TEXT NOT NULL,
+                    sale_price TEXT NOT NULL,
+                    fees TEXT NOT NULL DEFAULT '0',
+                    note TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_sales_portfolio_symbol_date
+                    ON sales(portfolio_id, symbol, sold_at);
 
                 CREATE TABLE IF NOT EXISTS market_bars (
                     symbol TEXT NOT NULL,
@@ -72,6 +98,13 @@ class Database:
                     ON market_bars(symbol, interval, adjusted, date);
                 """
             )
+            lot_columns = {
+                str(row["name"]) for row in connection.execute("PRAGMA table_info(lots)")
+            }
+            if "asset_name" not in lot_columns:
+                connection.execute(
+                    "ALTER TABLE lots ADD COLUMN asset_name TEXT NOT NULL DEFAULT ''"
+                )
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
@@ -100,6 +133,14 @@ def _lot_from_row(row: sqlite3.Row) -> Lot:
     values["entry_price"] = Decimal(values["entry_price"])
     values["fees"] = Decimal(values["fees"])
     return Lot(**values)
+
+
+def _sale_from_row(row: sqlite3.Row) -> Sale:
+    values = dict(row)
+    values["quantity"] = Decimal(values["quantity"])
+    values["sale_price"] = Decimal(values["sale_price"])
+    values["fees"] = Decimal(values["fees"])
+    return Sale(**values)
 
 
 class PortfolioRepository:
@@ -187,13 +228,14 @@ class LotRepository:
         with self.database.connect() as connection:
             connection.execute(
                 """INSERT INTO lots
-                (id, portfolio_id, symbol, entry_date, quantity, entry_price,
-                 fees, note, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (id, portfolio_id, symbol, asset_name, entry_date, quantity,
+                 entry_price, fees, note, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     lot_id,
                     portfolio_id,
                     payload.symbol,
+                    payload.asset_name,
                     payload.entry_date.isoformat(),
                     str(payload.quantity),
                     str(payload.entry_price),
@@ -211,12 +253,13 @@ class LotRepository:
         with self.database.connect() as connection:
             cursor = connection.execute(
                 """UPDATE lots SET symbol = ?, entry_date = ?, quantity = ?, entry_price = ?,
-                fees = ?, note = ?, updated_at = ? WHERE id = ?""",
+                asset_name = ?, fees = ?, note = ?, updated_at = ? WHERE id = ?""",
                 (
                     payload.symbol,
                     payload.entry_date.isoformat(),
                     str(payload.quantity),
                     str(payload.entry_price),
+                    payload.asset_name,
                     str(payload.fees),
                     payload.note,
                     _utc_now(),
@@ -237,6 +280,73 @@ class LotRepository:
                 (portfolio_id, symbol.strip().upper()),
             )
         return int(cursor.rowcount)
+
+
+class SaleRepository:
+    def __init__(self, database: Database) -> None:
+        self.database = database
+
+    def list_for_portfolio(self, portfolio_id: str) -> list[Sale]:
+        with self.database.connect() as connection:
+            rows = connection.execute(
+                "SELECT * FROM sales WHERE portfolio_id = ? ORDER BY sold_at, created_at",
+                (portfolio_id,),
+            ).fetchall()
+        return [_sale_from_row(row) for row in rows]
+
+    def get(self, sale_id: str) -> Sale | None:
+        with self.database.connect() as connection:
+            row = connection.execute("SELECT * FROM sales WHERE id = ?", (sale_id,)).fetchone()
+        return _sale_from_row(row) if row else None
+
+    def create(self, portfolio_id: str, payload: SaleCreate) -> Sale:
+        sale_id = str(uuid4())
+        now = _utc_now()
+        with self.database.connect() as connection:
+            connection.execute(
+                """INSERT INTO sales
+                (id, portfolio_id, symbol, sold_at, quantity, sale_price,
+                 fees, note, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    sale_id,
+                    portfolio_id,
+                    payload.symbol,
+                    payload.sold_at.isoformat(),
+                    str(payload.quantity),
+                    str(payload.sale_price),
+                    str(payload.fees),
+                    payload.note,
+                    now,
+                    now,
+                ),
+            )
+        result = self.get(sale_id)
+        assert result is not None
+        return result
+
+    def update(self, sale_id: str, payload: SaleUpdate) -> Sale | None:
+        with self.database.connect() as connection:
+            cursor = connection.execute(
+                """UPDATE sales SET symbol = ?, sold_at = ?, quantity = ?,
+                sale_price = ?, fees = ?, note = ?, updated_at = ? WHERE id = ?""",
+                (
+                    payload.symbol,
+                    payload.sold_at.isoformat(),
+                    str(payload.quantity),
+                    str(payload.sale_price),
+                    str(payload.fees),
+                    payload.note,
+                    _utc_now(),
+                    sale_id,
+                ),
+            )
+        return self.get(sale_id) if cursor.rowcount else None
+
+    def delete(self, sale_id: str) -> bool:
+        with self.database.connect() as connection:
+            cursor = connection.execute("DELETE FROM sales WHERE id = ?", (sale_id,))
+        return bool(cursor.rowcount)
 
 
 class MarketBarRepository:
@@ -337,6 +447,7 @@ def seed_dummy_portfolio(portfolios: PortfolioRepository, lots: LotRepository) -
     seeds: Iterable[LotCreate] = (
         LotCreate(
             symbol="RELIANCE.NS",
+            asset_name="Reliance Industries",
             entry_date=date(2023, 4, 3),
             quantity=Decimal("12"),
             entry_price=Decimal("2198.45"),
@@ -344,6 +455,7 @@ def seed_dummy_portfolio(portfolios: PortfolioRepository, lots: LotRepository) -
         ),
         LotCreate(
             symbol="RELIANCE.NS",
+            asset_name="Reliance Industries",
             entry_date=date(2024, 3, 4),
             quantity=Decimal("8"),
             entry_price=Decimal("2987.10"),
@@ -351,12 +463,14 @@ def seed_dummy_portfolio(portfolios: PortfolioRepository, lots: LotRepository) -
         ),
         LotCreate(
             symbol="ICICIBANK.NS",
+            asset_name="ICICI Bank",
             entry_date=date(2023, 8, 1),
             quantity=Decimal("35"),
             entry_price=Decimal("997.35"),
         ),
         LotCreate(
             symbol="SUNPHARMA.NS",
+            asset_name="Sun Pharmaceutical",
             entry_date=date(2024, 1, 15),
             quantity=Decimal("20"),
             entry_price=Decimal("1332.80"),

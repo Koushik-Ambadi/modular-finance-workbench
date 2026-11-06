@@ -6,6 +6,7 @@
 | `src/quant_portfolio_analytics/domain.py` | Typed portfolio and lot contracts | Pydantic/domain models | API payloads -> repositories/services | Data platform module |
 | `src/quant_portfolio_analytics/storage.py` | SQLite schema and repositories | `Database`, repositories | services -> SQLite | Data platform module |
 | `src/quant_portfolio_analytics/market_data.py` | Cache coverage and Yahoo adapter | `CachedMarketDataService` | storage/provider -> normalized bars | Data platform module |
+| `src/quant_portfolio_analytics/analytics/accounting.py` | FIFO sale matching and open-position cost | `build_fifo_ledger` | buy/sale ledger -> realized/open facts | Analytics module |
 | `src/quant_portfolio_analytics/analytics/` | Series construction, fact graph, metrics, heuristics | `AnalyticsEngine.analyze` | bars/lots -> snapshot | Analytics module |
 | `src/quant_portfolio_analytics/api.py` | HTTP composition and lifecycle | `app` | browser/API -> services | Application module |
 | `src/quant_portfolio_analytics/static/` | Dependency-free dashboard | `/` | API JSON -> human view | Application module |

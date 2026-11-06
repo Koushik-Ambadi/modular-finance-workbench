@@ -3,11 +3,12 @@
 ## Responsibility
 
 - Module ID: PA-DATA
-- Status: implemented and deterministically verified
-- Ownership: validate and persist portfolios/lots, normalize provider bars, and
+- Status: G2 implementation in progress
+- Ownership: validate and persist portfolios/buy lots/sale events, normalize provider bars, and
   satisfy date coverage from compatible cache before network download.
 - Public boundary: repositories plus `CachedMarketDataService`.
-- Invariants: positive lot quantity/price, ISO dates, uppercase symbols,
+- Invariants: positive buy/sale quantity and price, timezone-aware sale
+  timestamps, no sale beyond eligible units, ISO storage dates, uppercase symbols,
   foreign-key cascades, unique bar identity `(symbol, interval, adjusted, date)`.
 
 SQLite uses request-scoped connections, foreign keys, WAL, explicit
@@ -20,7 +21,14 @@ Target maturity is a local single-user production candidate. Authentication,
 encrypted secrets, server database migrations, and distributed locks are not
 needed for the no-secret G1 local boundary and are deferred to deployment work.
 
+G2 adds an additive startup migration for optional lot display names and a
+separate sale-event table. Buy history is never overwritten to represent a
+sale. Ledger validation runs before sale creation/update and before a buy edit
+or deletion that could invalidate later sales. One empty Yahoo response is
+retried once; acquisition failures are isolated per symbol by the service.
+
 `tests/test_storage_and_cache.py` verifies independent portfolios, multiple
 entries for one symbol, update/delete/cascade-facing repository behavior, a
-zero-download compatible cache hit, and missing-tail-only extension.
+zero-download compatible cache hit, missing-tail-only extension, schema
+migration, and bounded empty-response retry.
 

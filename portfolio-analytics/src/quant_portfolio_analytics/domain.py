@@ -54,11 +54,12 @@ class Portfolio(PortfolioCreate):
 
 class LotCreate(ContractModel):
     symbol: str
+    asset_name: str = Field(default="", max_length=120)
     entry_date: date
     quantity: Decimal = Field(gt=0, decimal_places=8, max_digits=24)
     entry_price: Decimal = Field(gt=0, decimal_places=8, max_digits=24)
     fees: Decimal = Field(default=Decimal("0"), ge=0, decimal_places=8, max_digits=24)
-    note: str = Field(default="", max_length=300)
+    note: str = Field(default="", max_length=2000)
 
     @field_validator("symbol")
     @classmethod
@@ -77,5 +78,38 @@ class Lot(LotCreate):
     updated_at: datetime
 
 
+class SaleCreate(ContractModel):
+    symbol: str
+    sold_at: datetime
+    quantity: Decimal = Field(gt=0, decimal_places=8, max_digits=24)
+    sale_price: Decimal = Field(gt=0, decimal_places=8, max_digits=24)
+    fees: Decimal = Field(default=Decimal("0"), ge=0, decimal_places=8, max_digits=24)
+    note: str = Field(default="", max_length=2000)
+
+    @field_validator("symbol")
+    @classmethod
+    def normalize_symbol(cls, value: str) -> str:
+        return _normalized_symbol(value)
+
+    @field_validator("sold_at")
+    @classmethod
+    def require_timezone(cls, value: datetime) -> datetime:
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("sold_at must include a timezone offset")
+        return value
+
+
+class SaleUpdate(SaleCreate):
+    pass
+
+
+class Sale(SaleCreate):
+    id: str
+    portfolio_id: str
+    created_at: datetime
+    updated_at: datetime
+
+
 class PortfolioDetail(Portfolio):
     lots: list[Lot]
+    sales: list[Sale]
