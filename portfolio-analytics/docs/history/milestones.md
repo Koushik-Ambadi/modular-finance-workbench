@@ -21,6 +21,8 @@
 ## G2 — Daily-use transaction ledger and resilient analysis
 
 - Completed: 2026-11-06
+- Product revisions: `7d81c18` (gate/direction), `14c11df` (ledger and
+  accounting), and `66b6491` (daily-use UI, ETF resilience, and closure)
 - Scope delivered: stock-name/thesis-aware buy and average entries; timezone-
   aware partial/full sale events; FIFO realized P&L and period selection;
   sale-adjusted time-weighted returns; full per-stock metric UI; consistent
