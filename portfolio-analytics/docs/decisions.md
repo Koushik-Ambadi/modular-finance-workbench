@@ -48,3 +48,35 @@
 - Reconsideration trigger: a separate prediction gate defines baselines,
   leakage controls, walk-forward evaluation, calibration, and model monitoring.
 
+## D005 — Record sales separately and realize cost with FIFO
+
+- Date: 2026-11-06
+- Status: accepted for G2
+- Context: repeated buys must remain independently auditable while partial sales
+  need deterministic realized P&L without mutating acquisition history.
+- Decision: retain buy lots as acquisition facts and add immutable sale events.
+  Match each sale to eligible remaining buy units in entry-date/creation order.
+  Allocate buy and sale fees proportionally, persist the sale event, and derive
+  FIFO matches and realized P&L from the ledger.
+- Consequence: edits remain possible in the local MVP, but every update triggers
+  complete symbol-ledger validation; a sale cannot exceed units available at its
+  timestamp. Daily performance treats net sale proceeds as an external
+  withdrawal because G2 does not yet keep a cash balance.
+- Reconsideration trigger: specific-lot selection, tax accounting, intraday
+  valuation, or retained-cash accounting enters scope.
+
+## D006 — Degrade per symbol instead of failing the portfolio
+
+- Date: 2026-11-06
+- Status: accepted
+- Context: a valid but temporarily unavailable ETF prevented all otherwise
+  usable portfolio metrics from loading.
+- Decision: isolate market-data acquisition by symbol, return explicit error
+  provenance for failures, and calculate a partial snapshot from available
+  holdings. A benchmark failure disables benchmark-dependent outputs; it does
+  not suppress standalone portfolio facts.
+- Consequence: aggregate value and P&L are explicitly labeled partial whenever
+  a tracked position lacks usable prices. No failed symbol is silently omitted.
+- Reconsideration trigger: a second provider or governed manual-price fallback
+  is introduced.
+

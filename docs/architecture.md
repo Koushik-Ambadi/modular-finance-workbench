@@ -37,6 +37,18 @@ dependencies, persistence, API, tests, and documentation. It is not part of the
 market-structure engine described in this document and no runtime dependency is
 allowed in either direction; see project rule PRJ-006.
 
+## Finance-kit product direction
+
+The repository is the umbrella for an incrementally developed personal finance
+kit. Portfolio analytics and market-structure evaluation are the only current
+runtime products. Future reminders, targets, strategy/backtest records, event
+journals, technical/fundamental evidence, market context, sentiment, policy,
+and additional asset classes remain roadmap concepts rather than implemented
+components. The umbrella coordinates navigation and future gates; it does not
+erase the current products' independent packages, state, contracts, or release
+boundaries. A shared foundation is introduced only when two implemented
+consumers establish a stable common contract.
+
 ## Analysis request shape (agreed direction)
 
 An analysis request identifies the instrument, a supplied structure, a date window, and a primary candle timeframe. It may request additional perspective timeframes over the declared window when data is available. The primary timeframe remains explicit; additional perspectives are not silently mixed into it. Any derived/resampled candle series records its source interval and transformation method. Expanding the date window for context must also be explicit.

@@ -29,3 +29,36 @@
    backups, and deployed TLS.
 4. Walk-forward prediction/evaluation as a separate evidence-producing system.
 
+## Gate G2 — Daily-use transaction ledger and resilient analysis
+
+- Status: active on 2026-11-06
+- Goal: make the portfolio product reliable for daily entry, averaging, partial
+  sales, realized P&L review, and per-stock investigation even when one market
+  symbol is unavailable.
+- In scope: optional stock display name and expanded buy thesis note; repeat buy
+  lots; timestamped partial/full sales; FIFO cost realization; all-time,
+  current-quarter, current-fiscal-year, and custom-date realized P&L; per-stock
+  metric detail; DD/MM/YYYY display and typed-plus-calendar entry; asynchronous
+  portfolio switching; isolated symbol failures with visible warnings.
+- Accounting boundary: buys are external contributions and sale proceeds are
+  external withdrawals for time-weighted daily returns. Cash retained after a
+  sale, dividends, taxes, corporate-action lots, shorts, and alternative lot
+  selection are deferred until a cash ledger exists.
+- Acceptance evidence: repository/API tests for averaging, oversell rejection,
+  FIFO partial realization, period filtering, schema migration, and one failed
+  ticker alongside successful holdings; full static gates; live `MOREALTY.NS`
+  provider check; browser verification of buy, sale, switching, dates, and
+  stock-detail surfaces.
+- Stop condition: all supported ledger paths reconcile and one unavailable
+  ticker no longer prevents the remaining portfolio from rendering.
+
+## Finance-kit direction after G2
+
+Future gates may add cross-portfolio groups and combined/attribution analytics;
+cash/dividend/tax and corporate-action accounting; strategies, backtests, and
+event journals; reminders and targets; fundamentals and technical evidence;
+news, market/investor sentiment, institution and policy context; and additional
+asset classes. Bonds may first enter as macro/rate context before direct bond
+portfolio support. Each capability needs its own evidence contract and should
+be added from observed daily-use needs rather than as an all-at-once platform.
+

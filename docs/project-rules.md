@@ -80,3 +80,28 @@
 - Verification: package import tests and architecture review confirm no runtime
   dependency in either direction.
 - Related: `portfolio-analytics/docs/README.md`, `docs/architecture.md`
+
+### PRJ-007 — Evolve as a modular finance kit
+
+- Status: active
+- Added: 2026-11-06T11:38:00+05:30
+- Source: project-owner direction, 2026-11-06
+- Applies to: repository architecture, product roadmaps, shared domain boundaries,
+  and future finance capabilities
+- Rule: this repository is the evolving home of a modular personal finance kit.
+  Portfolio analytics and market-structure evaluation are the current daily-use
+  products. Future gates may add reminders, targets, strategy definitions and
+  backtests, event/decision journals, pattern and mistake learning, technical and
+  fundamental evidence, news/sentiment/institution/policy context, additional
+  markets, and macro use of bonds or other instruments. Add capabilities only
+  through explicit gates and independently owned modules; do not merge current
+  product contracts or introduce speculative shared abstractions merely because
+  a future suite is planned.
+- Rationale: preserve a coherent long-term product direction while allowing the
+  current MVPs to evolve from real daily use and measured gaps.
+- Verification: root navigation and roadmaps identify product ownership; each
+  implemented capability has an explicit contract, evidence, and dependency
+  direction; structure and portfolio packages remain runtime-independent until
+  a reviewed shared foundation has at least two real consumers.
+- Related: `docs/architecture.md`, `docs/roadmap.md`,
+  `portfolio-analytics/docs/roadmap.md`

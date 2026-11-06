@@ -42,4 +42,12 @@ separate [`portfolio-analytics/`](../portfolio-analytics/) product. Its roadmap
 does not change this engine's G1 scope or make portfolio behavior part of the
 structure-analysis package.
 
+At repository level, both products now sit inside the modular finance-kit
+direction recorded by project rule PRJ-007. Likely future product gates include
+strategy definitions and backtests, reminders/targets, decision and event
+journals, technical/fundamental context, news/sentiment/policy evidence,
+cross-portfolio analysis, and additional markets or macro series. These remain
+uncommitted until current daily-use products expose a concrete need and an
+acceptance contract.
+
 These candidates are not commitments; their scope depends on G0 decisions and evidence from earlier gates.

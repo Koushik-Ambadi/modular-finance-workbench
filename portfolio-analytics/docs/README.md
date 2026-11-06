@@ -5,7 +5,7 @@ product. It is a separate runtime and domain from the market-structure engine
 that shares this repository.
 
 - Product status: production candidate, local single-user deployment
-- Active gate: G1, transaction-aware dashboard vertical slice
+- Active gate: G2, daily-use transaction ledger and resilient analysis
 - Shared guidance baseline: `skills` approved `main` revision `094606f`
 - Skills checkout used: `cb93030` on
   `project/market-structure-evidence-engine`
@@ -23,6 +23,7 @@ that shares this repository.
 | Metrics | [`metrics.md`](metrics.md) | Formula, assumptions, uses, and interpretation limits | A metric is added or changed |
 | Legacy inventory | [`legacy-quant-inventory.md`](legacy-quant-inventory.md) | Audited mapping from the earlier project | Legacy adoption status changes |
 | Daily history | [`history/daily/2026-11-05.md`](history/daily/2026-11-05.md) | Contemporary session evidence and resume state | Material work event |
+| Current daily history | [`history/daily/2026-11-06.md`](history/daily/2026-11-06.md) | Current G2 session evidence and resume state | Material work event |
 | Milestones | [`history/milestones.md`](history/milestones.md) | Stable gate completion record | A gate closes or reopens |
 
 ## Module coverage
