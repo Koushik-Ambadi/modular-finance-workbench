@@ -48,3 +48,12 @@ does not affect the application runtime; dependency migration is tracked in
 | Real `koushikGroww` snapshot | Passed; 6 holdings, 0 errors, non-partial; `MOREALTY.NS` 110 units and 34 methods |
 | Browser composed page | Passed; buy/sale entry surfaces, DD/MM dates, stock ledger, realized selector, transaction lists, and provenance rendered |
 
+## Recorded checks — 2026-11-09
+
+| Check | Result |
+|---|---|
+| Focused Ruff format/lint | Passed for changed Structure and Portfolio runtime/configuration tests |
+| Portfolio `pytest` | 25 passed; one unchanged upstream Starlette/httpx deprecation warning |
+| PowerShell parser | Passed for setup and supervisor scripts |
+| Live local health smoke | `GET http://127.0.0.1:8766/api/health` returned status `ok`, version `0.1.0` |
+

@@ -63,6 +63,11 @@ only when compatible coverage is absent or stale. The service exposes health,
 cache provenance, and calculation warnings. A single worker is the supported
 SQLite deployment for G1; PostgreSQL, authentication, TLS termination,
 scheduled refresh, and distributed workers are later production gates.
+The process entry reads `QPA_HOST` and `QPA_PORT`, with a loopback-only default
+of `127.0.0.1:8766`, and the database remains independently located through
+`QPA_DB_PATH`. These same settings permit later container binding and a mounted
+database volume without changing the application or sharing runtime state with
+the Structure product.
 
 G2 adds a deterministic FIFO accounting layer between the user ledger and the
 series builder. It derives remaining units/cost and realized sale facts without

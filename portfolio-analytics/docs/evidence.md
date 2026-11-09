@@ -11,7 +11,7 @@ pipeline produced a coherent snapshot, not that a quoted value remains current.
 | Formula and classification contracts are explicit | 34 emitted methods map to facts or derived metrics in `metrics.md`; heuristics are separately labeled | `GET /api/metrics`; inspect `docs/metrics.md` |
 | Market data is cache-first and source-scoped | deterministic extension/hit tests plus a real repeat snapshot with 4/4 cache hits | `pytest tests/test_storage_and_cache.py`; run the README smoke workflow twice |
 | Real provider integration works | 2026-11-05 Yahoo run returned the three-stock demo and `^NSEI`, with 1,235 benchmark rows downloaded on the first successful pass | daily log and PA-ISSUE-002..004 closure evidence |
-| Composed UI renders the same backend facts | Brave inspection showed the summary, chart, 34-method ledger, queue, holdings, four lots, and provenance; server logged successful root/static/API requests | run `portfolio-dashboard`, open `http://127.0.0.1:8000` |
+| Composed UI renders the same backend facts | Brave inspection showed the summary, chart, 34-method ledger, queue, holdings, four lots, and provenance; server logged successful root/static/API requests | run `portfolio-dashboard`, open `http://127.0.0.1:8766` |
 | Static quality gates pass | Ruff format/lint, strict mypy over 13 source files, and 13 tests | commands in `docs/testing.md` |
 
 Known production boundaries—including single-worker SQLite, no authentication,
@@ -20,9 +20,9 @@ silently promoted to closed capabilities.
 
 ## Shared-skill conformance
 
-- Checked revision: skills proposal `cb93030` on
-  `project/market-structure-evidence-engine`; approved shared-main baseline
-  remains `094606f` until the proposal is reviewed.
+- Checked revision for the runtime increment: refreshed shared-main and project
+  branch revision `3d20ce4`; the earlier quantitative proposal has been adopted
+  into shared main.
 - Conformant conventions: immutable dated lots, contribution-adjusted return
   construction, provider normalization, two-edge cache coverage, emitted
   provenance, one reusable fact graph, fact/derived/heuristic classification,

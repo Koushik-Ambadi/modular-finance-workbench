@@ -23,6 +23,13 @@ Portfolio changes launch an asynchronous snapshot request with a generation
 guard so a slower prior selection cannot overwrite the current portfolio.
 Unavailable symbols remain visible with errors while healthy holdings render.
 
+The console entry point reads `QPA_HOST` and `QPA_PORT`, defaulting to the
+loopback-only `127.0.0.1:8766`. `QPA_DB_PATH` continues to own the persistence
+location. The root Windows launcher supervises the process with bounded restart
+backoff and creates no service or privileged operating-system configuration.
+The same environment contract supports later container binding to `0.0.0.0`
+and an explicit database volume without coupling this product to Structure.
+
 Target maturity is a trusted local production candidate. Deployment behind TLS,
 authentication, authorization, CSRF protection for cookie-based sessions, and
 multi-tenant isolation are explicitly outside the G1 safe boundary.

@@ -17,6 +17,10 @@ therefore no passing behavior is claimed.
 
 ## Current checks
 
-No code checks have been run for the new engine at this checkpoint. The
-calculation package and its method documentation require verification before
-the G1 gate can be considered complete.
+The complete calculation package still lacks the hand-checkable behavioral
+suite required to close its G1 gate. The 2026-11-09 runtime increment added and
+passed six host/port/transport configuration checks, Ruff checks for affected
+Python files, PowerShell parser checks for both Windows scripts, and a live
+Streamable HTTP MCP handshake on `127.0.0.1:8765` that listed
+`evaluate_market_structure`. These operational checks do not verify the metric
+calculations.

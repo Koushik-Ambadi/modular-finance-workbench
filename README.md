@@ -28,6 +28,28 @@ The market-structure package is under `src/market_structure_evidence_engine/`;
 the portfolio product is separately packaged under `portfolio-analytics/`.
 Follow each product's own setup and documentation entry points.
 
+### Run both applications on Windows
+
+No Docker or administrator access is required for the local setup:
+
+1. Run `setup-apps.bat` once. It creates an ignored `.venv` under this
+   repository and installs both independent packages.
+2. Run `start-both.bat`. It opens one window per product and supervises each
+   process; an abnormal exit is retried with a 2-to-30-second backoff.
+3. Open the Portfolio dashboard at <http://127.0.0.1:8766>. Connect an MCP
+   client to the Structure endpoint at <http://127.0.0.1:8765/mcp>.
+
+`start-structure.bat` and `start-portfolio.bat` run either product alone. The
+four batch files can be copied to another folder on this computer: their default
+repository location is `D:\STRUCTURAL EVALUATION ENGINE`. If the repository is
+moved, set `FINANCE_WORKBENCH_ROOT` to its new path before using a copied
+launcher.
+
+Local defaults bind only to `127.0.0.1`. The runtime settings in
+`config/runtime.env.example` can later bind both products to `0.0.0.0` inside
+containers and mount the Portfolio database at an explicit `QPA_DB_PATH`. The
+launchers do not install a service, add a firewall rule, or request elevation.
+
 ## Legacy references
 
 - [`reference/legacy/workspace-poc/`](reference/legacy/workspace-poc/) contains files from the original workspace POC.

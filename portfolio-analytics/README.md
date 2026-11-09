@@ -12,15 +12,25 @@ research/personal use under the applicable Yahoo terms.
 
 ## Run locally
 
+From the repository root on Windows, run `setup-apps.bat` once and then
+`start-portfolio.bat`. The copy-anywhere launcher uses the shared repository
+`.venv`, restarts after abnormal exits, and does not request administrator
+permissions.
+
+The equivalent package-level development setup remains:
+
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
 .\.venv\Scripts\portfolio-dashboard.exe
 ```
 
-Open <http://127.0.0.1:8000>. OpenAPI is at
-<http://127.0.0.1:8000/docs>. The default database is
+Open <http://127.0.0.1:8766>. OpenAPI is at
+<http://127.0.0.1:8766/docs>. The default database is
 `data/portfolio-analytics.sqlite3`; override it with `QPA_DB_PATH`.
+Override the bind address and port with `QPA_HOST` and `QPA_PORT`. Keep
+`127.0.0.1` for local use; use `0.0.0.0` only inside the intended container or
+trusted deployment boundary.
 
 The first start creates an editable Indian-market dummy portfolio with two
 dated `RELIANCE.NS` entries plus `ICICIBANK.NS` and `SUNPHARMA.NS`, benchmarked

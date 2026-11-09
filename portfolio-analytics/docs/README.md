@@ -6,8 +6,8 @@ that shares this repository.
 
 - Product status: production candidate, local single-user deployment
 - Active gate: G2 complete; next finance-kit increment selected from observed daily use
-- Shared guidance baseline: `skills` approved `main` revision `094606f`
-- Skills checkout used: `da217fb` on
+- Shared guidance baseline: refreshed `skills` `origin/main` revision `3d20ce4`
+- Skills checkout used: `3d20ce4` on
   `project/market-structure-evidence-engine`
 
 | Area | Authoritative document | Responsibility | Update trigger |
@@ -23,7 +23,7 @@ that shares this repository.
 | Metrics | [`metrics.md`](metrics.md) | Formula, assumptions, uses, and interpretation limits | A metric is added or changed |
 | Legacy inventory | [`legacy-quant-inventory.md`](legacy-quant-inventory.md) | Audited mapping from the earlier project | Legacy adoption status changes |
 | Daily history | [`history/daily/2026-11-05.md`](history/daily/2026-11-05.md) | Contemporary session evidence and resume state | Material work event |
-| Current daily history | [`history/daily/2026-11-06.md`](history/daily/2026-11-06.md) | Current G2 session evidence and resume state | Material work event |
+| Current umbrella daily history | [`../../docs/history/daily/2026-11-09.md`](../../docs/history/daily/2026-11-09.md) | Cross-product runtime setup and verification | Material work event |
 | Milestones | [`history/milestones.md`](history/milestones.md) | Stable gate completion record | A gate closes or reopens |
 
 ## Module coverage

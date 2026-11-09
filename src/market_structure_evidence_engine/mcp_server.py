@@ -1,23 +1,71 @@
-"""Optional MCP stdio adapter for the pure market-structure core."""
+"""Optional MCP adapter for the pure market-structure core."""
 
 from __future__ import annotations
 
+import os
+from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
 from .evaluation import analyze
-from .models import AnalysisRequest, HorizontalStructure, OHLCVBar, StructureDirection, ZoneConfiguration
+from .models import (
+    AnalysisRequest,
+    HorizontalStructure,
+    OHLCVBar,
+    StructureDirection,
+    ZoneConfiguration,
+)
 from .summary import summarize
 
 
-def create_server() -> Any:
+@dataclass(frozen=True, slots=True)
+class ServerConfig:
+    """Network and transport settings for the thin MCP adapter."""
+
+    transport: str = "stdio"
+    host: str = "127.0.0.1"
+    port: int = 8765
+
+
+def get_server_config(environ: Mapping[str, str] | None = None) -> ServerConfig:
+    """Read and validate runtime settings without mutating process state."""
+    values = os.environ if environ is None else environ
+    transport = values.get("MSEE_TRANSPORT", "stdio").strip().lower()
+    if transport not in {"stdio", "streamable-http"}:
+        raise ValueError("MSEE_TRANSPORT must be 'stdio' or 'streamable-http'")
+
+    host = values.get("MSEE_HOST", "127.0.0.1").strip()
+    if not host:
+        raise ValueError("MSEE_HOST must not be empty")
+
+    try:
+        port = int(values.get("MSEE_PORT", "8765"))
+    except ValueError as exc:
+        raise ValueError("MSEE_PORT must be an integer") from exc
+    if not 1 <= port <= 65535:
+        raise ValueError("MSEE_PORT must be between 1 and 65535")
+
+    return ServerConfig(transport=transport, host=host, port=port)
+
+
+def create_server(config: ServerConfig | None = None) -> Any:
     """Create the MCP server; requires the optional ``mcp`` dependency."""
     try:
         from mcp.server.fastmcp import FastMCP
     except ImportError as exc:
-        raise RuntimeError("Install the 'mcp' optional dependency to run the MCP server") from exc
+        raise RuntimeError(
+            "Install the 'mcp' optional dependency to run the MCP server"
+        ) from exc
 
-    server = FastMCP("modular-finance-market-structure")
+    runtime = config or ServerConfig()
+    server = FastMCP(
+        "modular-finance-market-structure",
+        host=runtime.host,
+        port=runtime.port,
+        stateless_http=True,
+        json_response=True,
+    )
 
     @server.tool()
     def evaluate_market_structure(
@@ -34,8 +82,10 @@ def create_server() -> Any:
         parsed = tuple(
             OHLCVBar(
                 timestamp=datetime.fromisoformat(str(row["timestamp"])),
-                open=float(row["open"]), high=float(row["high"]),
-                low=float(row["low"]), close=float(row["close"]),
+                open=float(row["open"]),
+                high=float(row["high"]),
+                low=float(row["low"]),
+                close=float(row["close"]),
                 volume=float(row.get("volume", 0)),
             )
             for row in bars
@@ -58,7 +108,8 @@ def create_server() -> Any:
 
 
 def main() -> None:
-    create_server().run(transport="stdio")
+    config = get_server_config()
+    create_server(config).run(transport=config.transport)
 
 
 if __name__ == "__main__":

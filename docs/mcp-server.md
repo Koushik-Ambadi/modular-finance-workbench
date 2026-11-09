@@ -1,6 +1,6 @@
 # Market-structure MCP tool contract
 
-Status: first stdio MCP tool implemented for horizontal zones; market-data adapters and broader metric families remain planned.
+Status: first MCP tool implemented for horizontal zones over stdio or Streamable HTTP; market-data adapters and broader metric families remain planned.
 Created: 2026-11-07
 Update trigger: tool inputs, output schema, transport, or analysis behavior changes.
 Source of truth for: MCP boundary and compact response shape.
@@ -77,7 +77,11 @@ keep its data root explicit, reject paths outside the configured data boundary
 if local-file access is exposed, and avoid returning raw source rows unless
 requested.
 
-The initial server uses local stdio. No HTTP endpoint, authentication system,
-or deployment environment is selected. Do not introduce a second output schema
-for an HTTP API just to expose the same core. Install with `pip install -e
-.[mcp]`, then run `market-structure-mcp`.
+The same server supports local stdio and Streamable HTTP without changing the
+tool schema. Stdio remains the default for direct MCP-host subprocess launches.
+Set `MSEE_TRANSPORT=streamable-http`, `MSEE_HOST`, and `MSEE_PORT` to expose the
+HTTP endpoint at `/mcp`; the Windows launcher defaults to
+`http://127.0.0.1:8765/mcp`. Binding to loopback is the trusted local default.
+Container deployment can bind `0.0.0.0`, but public hostname, authentication,
+TLS, proxy, and MCP host/origin allow-list policy remain a later deployment
+gate. Install with `pip install -e .[mcp]`, then run `market-structure-mcp`.

@@ -15,7 +15,7 @@ market-structure evidence and portfolio-analytics products. The root owns
 navigation and sequencing; neither product depends on the other's runtime
 contracts. Future common code requires a demonstrated shared contract.
 
-The initial in-memory calculation package exists under `src/market_structure_evidence_engine/`; it is not yet runtime-verified. Its boundary is a standalone evaluator that receives declared structures and OHLCV data and returns observations. The intended core flow adds replaceable API and local-file sources, reusable persisted OHLCV, candle/timeframe normalization, structure calculations, evidence calculations, and machine-readable output. The current package does not yet implement acquisition, local-file parsing, persistence, timeframe transforms, or the broader evidence catalog. See [market-data ingestion and reuse](data-ingestion.md) for the source/cache boundary and [metric owners](metrics/README.md) for evidence scope.
+The initial in-memory calculation package exists under `src/market_structure_evidence_engine/`; its runtime imports and MCP transport are verified, while its calculation behavior still lacks the complete deterministic suite required by G1. Its boundary is a standalone evaluator that receives declared structures and OHLCV data and returns observations. The intended core flow adds replaceable API and local-file sources, reusable persisted OHLCV, candle/timeframe normalization, structure calculations, evidence calculations, and machine-readable output. The current package does not yet implement acquisition, local-file parsing, persistence, timeframe transforms, or the broader evidence catalog. See [market-data ingestion and reuse](data-ingestion.md) for the source/cache boundary and [metric owners](metrics/README.md) for evidence scope.
 
 Expected conceptual flow:
 
@@ -35,7 +35,7 @@ API/local file → reusable OHLCV store → canonical candle series
         downstream consumer (outside this boundary)
 ```
 
-The structure package currently implements only the in-memory primary-timeframe S/R path and raw candle anatomy. No API/local-file adapter, persisted cache, timeframe transformation, extended touch-outcome catalog, MCP server, scanner, or structure-level dashboard exists. Portfolio analytics is implemented separately. No trading decision logic exists in either product.
+The structure package currently implements only the in-memory primary-timeframe S/R path, raw candle anatomy, and a thin MCP adapter over stdio or Streamable HTTP. No API/local-file adapter, persisted cache, timeframe transformation, extended touch-outcome catalog, scanner, or structure-level dashboard exists. Portfolio analytics is implemented separately. No trading decision logic exists in either product.
 
 The repository also contains an independently packaged product under
 [`portfolio-analytics/`](../portfolio-analytics/). It has its own domain,
@@ -76,7 +76,7 @@ Prototype. The initial calculation path is authored but not executed or verified
 
 ## Technology and conventions
 
-- Python `>=3.12` is declared in `pyproject.toml`; runtime compatibility has not yet been verified.
+- Python `>=3.12` is declared in `pyproject.toml`; setup, tests, and both local services were verified on Python 3.13.7.
 - Keep market calculations deterministic and independent from provider/file adapters.
 - Keep timeframes and metric provenance explicit in input and output contracts.
 - Follow canonical records and naming in [`docs/README.md`](README.md).
@@ -86,6 +86,9 @@ Prototype. The initial calculation path is authored but not executed or verified
 
 - MCP is a thin adapter over callable market-structure business logic, not the
   calculation engine or a second source of metric definitions.
+- Stdio is the default MCP subprocess transport. Streamable HTTP uses
+  environment-configured host/port settings, defaults to loopback port 8765,
+  and can bind to `0.0.0.0` later inside a reviewed container deployment.
 - **Zone calibration:** configurable ATR parameters around the exact supplied anchor.
 - **Interaction evidence:** touch episodes, approach side, recurrence interval, time in/away from zone, boundary crossings, returns/retests, and subsequent price paths, with each field separately defined and no verdict labels.
 - **Candle morphology:** raw OHLC-derived measures first; versioned pattern labels only after thresholds and context rules are specified.
