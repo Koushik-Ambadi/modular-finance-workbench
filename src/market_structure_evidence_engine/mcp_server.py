@@ -1,22 +1,95 @@
-"""Optional MCP adapter for the pure market-structure core."""
+"""MCP adapter and broadcast interface for the pure market-structure evidence core.
+
+Broadcasts:
+- Purpose-named tools: `evaluate_market_structure`, `evaluate_structures`.
+- Instructions & decision guidance for consuming LLMs.
+- Methodology resources (`methodology://metrics-catalog`, `methodology://assumptions-and-limitations`).
+- Interactive prompts (`evaluate_structure_evidence`, `critique_trade_decision`).
+"""
 
 from __future__ import annotations
 
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
-from .evaluation import analyze
+from .evaluation import analyze, analyze_multi, audit_entry
 from .models import (
     AnalysisRequest,
+    DiagnosticConfig,
     HorizontalStructure,
     OHLCVBar,
+    ParallelChannelStructure,
+    RegressionChannelStructure,
+    StructureDefinition,
     StructureDirection,
+    TrendlinePoint,
+    TrendlineStructure,
     ZoneConfiguration,
+    ZoneStructure,
 )
-from .summary import summarize
+from .summary import summarize, summarize_entry_audit, summarize_multi
+
+SERVER_INSTRUCTIONS = """You are connected to the Market Structure Evidence Engine (Modular Finance Workbench).
+
+ROLE & PHILOSOPHY:
+This engine computes deterministic, objective mathematical evidence and observational metrics
+regarding price interaction with user-supplied market structures.
+In accordance with PRJ-001:
+- The engine NEVER makes trade decisions, generates buy/sell signals, or issues qualitative 'good/bad' labels.
+- It measures raw price behavior (touches, wicks, forward reaction velocity, volume expansion, breaches, trajectory).
+- All lookback windows, moving average periods, momentum intervals, and evaluation thresholds are fully parameterized and configurable.
+- The engine outputs strictly verified mathematical facts and data without moralizing, prescriptive rules, or arbitrary heuristics.
+- You (the decision-making model or human) synthesize this evidence with macro, valuation, and risk context.
+
+AVAILABLE TOOLS:
+1. evaluate_market_structure:
+   Evaluates a single structure (horizontal S/R, trendline, parallel channel, regression channel, or price zone)
+   against OHLCV candles.
+2. evaluate_structures:
+   Batch-evaluates a list of mixed structures, returning per-structure evidence, proximity sorting,
+   and confluence clusters (overlapping structures within 0.5 ATR).
+3. audit_trade_entry:
+   Audits a trade entry against historical bars and structure context. Evaluates configurable range percentiles
+   (e.g. 20, 60, 252 bars), moving average posture (e.g. 20, 50, 200), momentum velocity across configurable windows,
+   entry candle anatomy, volume activity, and tests against user-configured threshold boundaries.
+
+
+OBSERVATION GROUPS & INTERPRETATION:
+- proximity:
+  * distance / distance_percent: Difference between latest close and structure level.
+  * distance_atr: Volatility-normalized distance ((Close - Level) / ATR). Values within [-0.5, 0.5] indicate price is currently testing the structure zone.
+  * position: 'above', 'below', or 'inside' the structure zone.
+- interactions_summary:
+  * touch_count: Total bars whose high-low range intersected the structure boundary.
+  * bars_since_last_touch: Recency of the last test. 0 means current bar is actively interacting.
+  * touches_last_20_bars: Recent interaction density.
+  * median_gap_bars: Typical spacing between test episodes.
+- rejection_and_bounce:
+  * median_rejection_wick_ratio / latest_rejection_wick_ratio: Ratio of defensive wick to total candle range (lower wick for support tests, upper wick for resistance tests). High ratios (>0.40) indicate active price rejection at the boundary.
+  * hold_rate: Fraction of touches that did not breach the boundary on close.
+  * forward_reactions (1, 3, 5 bars): Median directional percentage return and ATR-normalized excursion after touches. Positive values confirm bounce away from structure; negative values confirm penetration. Pre-event ATR is strictly used to eliminate look-ahead bias.
+  * favorable_bounce_ratio: Percentage of touches resulting in a positive 3-bar forward reaction.
+- penetration_and_break:
+  * wick_penetration_count: Tests where high/low probed through boundary but close remained contained.
+  * close_breach_count: Bars that closed beyond the structure boundary.
+  * current_consecutive_breaches: Active run of closes beyond structure.
+  * false_breakout_count: Instances where price closed beyond structure but returned within 1-3 bars.
+- volume_and_activity:
+  * median_volume_ratio_at_touch: Volume on touch bars vs. trailing 20-bar SMA baseline volume.
+  * median_volume_ratio_at_breach: Volume on breach bars vs. trailing baseline (>1.5 indicates volume-supported breakdown/out; <1.0 indicates low-volume drift).
+- trajectory (Strengthening vs. Weakening Facts):
+  * Compares recent touches against historical touches.
+  * reaction_return_delta: Positive = recent bounces are producing larger moves; negative = bounce velocity is decaying.
+  * rejection_wick_delta: Positive = rejection defense wicks are expanding; negative = rejection defense is shrinking.
+  * penetration_depth_delta: Positive = price is probing deeper into structure on recent tests.
+  * test_gap_delta: Negative = tests are happening closer together in time (accelerating test frequency).
+
+RESOURCES:
+Read 'methodology://metrics-catalog' and 'methodology://assumptions-and-limitations' for full mathematical definitions.
+"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,6 +122,132 @@ def get_server_config(environ: Mapping[str, str] | None = None) -> ServerConfig:
     return ServerConfig(transport=transport, host=host, port=port)
 
 
+def _parse_bars(bars: list[dict[str, Any]]) -> tuple[OHLCVBar, ...]:
+    parsed: list[OHLCVBar] = []
+    for row in bars:
+        ts_raw = str(row["timestamp"])
+        dt = datetime.fromisoformat(ts_raw)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        parsed.append(
+            OHLCVBar(
+                timestamp=dt,
+                open=float(row["open"]),
+                high=float(row["high"]),
+                low=float(row["low"]),
+                close=float(row["close"]),
+                volume=float(row.get("volume", 0)),
+            )
+        )
+    return tuple(parsed)
+
+
+def _parse_point(point_dict: dict[str, Any]) -> TrendlinePoint:
+    dt = datetime.fromisoformat(str(point_dict["timestamp"]))
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    p = float(point_dict["price"])
+    bar_idx = int(point_dict["bar_index"]) if "bar_index" in point_dict and point_dict["bar_index"] is not None else None
+    return TrendlinePoint(timestamp=dt, price=p, bar_index=bar_idx)
+
+
+def _parse_structure_dict(
+    s_dict: dict[str, Any], default_id: str = "structure-1"
+) -> StructureDefinition:
+    s_id = str(s_dict.get("id") or s_dict.get("structure_id") or default_id)
+    raw_type = str(s_dict.get("type") or s_dict.get("structure_type") or "horizontal").strip().lower()
+    raw_dir = str(s_dict.get("direction") or s_dict.get("side") or "support").strip().lower()
+
+    if raw_dir in {"sup", "support"}:
+        direction = StructureDirection.SUPPORT
+    elif raw_dir in {"res", "resistance"}:
+        direction = StructureDirection.RESISTANCE
+    else:
+        direction = StructureDirection.TWO_WAY
+
+    if raw_type in {"trendline", "trend_line", "line"}:
+        pt_a = _parse_point(s_dict["point_a"])
+        pt_b = _parse_point(s_dict["point_b"])
+        return TrendlineStructure(
+            structure_id=s_id,
+            direction=direction,
+            point_a=pt_a,
+            point_b=pt_b,
+            extend_forward=bool(s_dict.get("extend_forward", True)),
+        )
+    elif raw_type in {"parallel_channel", "channel"}:
+        base_a = _parse_point(s_dict.get("base_point_a") or s_dict["point_a"])
+        base_b = _parse_point(s_dict.get("base_point_b") or s_dict["point_b"])
+        opp = _parse_point(s_dict["opposite_point"]) if "opposite_point" in s_dict and s_dict["opposite_point"] else None
+        width = float(s_dict["channel_width"]) if "channel_width" in s_dict and s_dict["channel_width"] is not None else None
+        return ParallelChannelStructure(
+            structure_id=s_id,
+            base_point_a=base_a,
+            base_point_b=base_b,
+            channel_width=width,
+            opposite_point=opp,
+            direction=direction,
+            extend_forward=bool(s_dict.get("extend_forward", True)),
+        )
+    elif raw_type in {"regression_channel", "regression"}:
+        lookback = int(s_dict.get("lookback_bars") or s_dict.get("regression_lookback") or 50)
+        mult = float(s_dict.get("band_multiplier") or s_dict.get("regression_band_mult") or 2.0)
+        fit_start = (
+            datetime.fromisoformat(str(s_dict["fit_start_timestamp"]))
+            if s_dict.get("fit_start_timestamp")
+            else None
+        )
+        if fit_start and fit_start.tzinfo is None:
+            fit_start = fit_start.replace(tzinfo=timezone.utc)
+        fit_end = (
+            datetime.fromisoformat(str(s_dict["fit_end_timestamp"]))
+            if s_dict.get("fit_end_timestamp")
+            else None
+        )
+        if fit_end and fit_end.tzinfo is None:
+            fit_end = fit_end.replace(tzinfo=timezone.utc)
+        return RegressionChannelStructure(
+            structure_id=s_id,
+            lookback_bars=lookback,
+            band_multiplier=mult,
+            fit_start_timestamp=fit_start,
+            fit_end_timestamp=fit_end,
+            direction=direction,
+        )
+    elif raw_type in {"zone", "price_zone", "band"}:
+        p_low = float(s_dict.get("price_low") or s_dict.get("low") or 0.0)
+        p_high = float(s_dict.get("price_high") or s_dict.get("high") or 0.0)
+        anchor_ts = (
+            datetime.fromisoformat(str(s_dict["anchor_timestamp"]))
+            if s_dict.get("anchor_timestamp")
+            else None
+        )
+        if anchor_ts and anchor_ts.tzinfo is None:
+            anchor_ts = anchor_ts.replace(tzinfo=timezone.utc)
+        return ZoneStructure(
+            structure_id=s_id,
+            direction=direction,
+            price_low=p_low,
+            price_high=p_high,
+            anchor_timestamp=anchor_ts,
+        )
+    else:  # horizontal
+        anchor = float(s_dict.get("anchor_price") or s_dict.get("price") or 0.0)
+        anchor_ts = (
+            datetime.fromisoformat(str(s_dict["anchor_timestamp"]))
+            if s_dict.get("anchor_timestamp")
+            else None
+        )
+        if anchor_ts and anchor_ts.tzinfo is None:
+            anchor_ts = anchor_ts.replace(tzinfo=timezone.utc)
+        return HorizontalStructure(
+            structure_id=s_id,
+            direction=direction,
+            anchor_price=anchor,
+            anchor_timestamp=anchor_ts,
+        )
+
+
 def create_server(config: ServerConfig | None = None) -> Any:
     """Create the MCP server; requires the optional ``mcp`` dependency."""
     try:
@@ -61,48 +260,339 @@ def create_server(config: ServerConfig | None = None) -> Any:
     runtime = config or ServerConfig()
     server = FastMCP(
         "modular-finance-market-structure",
+        instructions=SERVER_INSTRUCTIONS,
         host=runtime.host,
         port=runtime.port,
         stateless_http=True,
         json_response=True,
     )
 
+    # 1. MCP Resources
+    @server.resource("methodology://metrics-catalog")
+    def get_metrics_catalog() -> str:
+        """Complete methodology records for all emitted observational metrics."""
+        return """# Market Structure Evidence Engine — Metrics Catalog
+
+## 1. Proximity Metrics
+- `distance`: `Price_ref - Level_struct` (in price currency).
+- `distance_percent`: `(Price_ref - Level_struct) / Price_ref * 100`.
+- `distance_atr`: `(Price_ref - Level_struct) / ATR_current`.
+- `position`: `'above'` if close > upper_bound, `'below'` if close < lower_bound, else `'inside'`.
+
+## 2. Interaction Metrics
+- `touch_count`: Count of completed candles where `high >= lower_bound` and `low <= upper_bound`.
+- `episode_count`: Consecutive blocks of intersecting bars collapsed into continuous episodes.
+- `bars_since_last_touch`: Number of elapsed bars since the latest touch event.
+- `touches_last_20_bars`: Number of touches in the trailing 20 completed candles.
+- `median_gap_bars`: Median number of non-interacting bars between touch episodes.
+
+## 3. Rejection & Reaction Metrics
+- `rejection_wick_ratio`:
+  - For Support: `(min(Open, Close) - Low) / (High - Low)`. Measures buyer defense.
+  - For Resistance: `(High - max(Open, Close)) / (High - Low)`. Measures seller defense.
+- `hold_rate`: `(touch_count - close_breaches) / touch_count`.
+- `forward_reactions` (1, 3, 5 bars):
+  - Return %: `(Close_{i+h} - Close_i) / Close_i * 100` (directional: positive = bounce away).
+  - ATR Excursion: `(Close_{i+h} - Close_i) / ATR_{i-1}` (normalized by strictly pre-event ATR).
+  - `favorable_bounce_ratio`: Fraction of touches resulting in positive 3-bar directional move.
+
+## 4. Penetration & Breakout Metrics
+- `wick_penetration_count`: Bar range crossed boundary, but candle closed contained.
+- `close_breach_count`: Bar closed beyond structure boundary.
+- `current_consecutive_breaches`: Run of closes beyond boundary ending at latest bar.
+- `false_breakout_count`: Closes beyond boundary that returned across boundary within 1-3 bars.
+
+## 5. Trajectory Strengthening vs Weakening Deltas
+- Compares recent touches (last min(3, M//2)) against historical touches (earlier).
+- `reaction_return_delta`: Recent 3-bar median return minus historical median return.
+- `rejection_wick_delta`: Recent median rejection wick ratio minus historical median.
+- `penetration_depth_delta`: Recent median penetration depth minus historical median.
+- `test_gap_delta`: Recent median interval minus historical median interval.
+
+## 6. Structural Diagnostics & Parametric Threshold Checks
+All lookback windows, moving average periods, and threshold levels are fully configurable by the caller.
+- `range_positions`: Dict mapping configured lookback windows (e.g. 20, 60, 252 bars) to exact price range percentile [0% = low, 100% = high].
+- `sma_values` & `sma_distances_percent`: Moving average prices and percentage distance for each configured period.
+- `trend_alignment`: Moving average stack ordering (e.g. 'bullish_stacked', 'bearish_stacked', 'pullback_above_200_sma', 'rally_below_200_sma').
+- `momentum_percent`: Directional percentage rate of change over configured momentum windows (e.g. 5, 20, 60 bars).
+- `intrabar_close_location`: Location of bar close within high-low range [0.0 = low of bar, 1.0 = high of bar].
+- `lower_wick_ratio` & `upper_wick_ratio`: Relative size of wicks to total bar range.
+- `volume_ratio_vs_baseline`: Volume on evaluation bar divided by average of trailing baseline window.
+- `threshold_exceedances`: Boolean evaluation of caller-configured thresholds:
+  * `range_above_upper_threshold`: True if range percentile >= caller's upper threshold.
+  * `range_below_lower_threshold`: True if range percentile <= caller's lower threshold.
+  * `momentum_negative_20d`: True if momentum is below negative threshold.
+  * `rejection_wick_exceeds_threshold`: True if defense wick >= caller's wick threshold.
+  * `volume_exceeds_baseline_threshold`: True if volume ratio >= caller's expansion threshold.
+  * `within_structure_proximity`: True if distance to structure in ATR <= caller's proximity threshold.
+"""
+
+    @server.resource("methodology://assumptions-and-limitations")
+    def get_assumptions_and_limitations() -> str:
+        """Core assumptions, boundary conditions, and interpretation limitations."""
+        return """# Assumptions & Limitations
+
+1. NO TRADE DECISIONS:
+   The engine does not recommend trades, score structures as 'good' or 'bad', or make buy/sell decisions.
+   Downstream systems or human operators must combine this evidence with broader context.
+
+2. ZERO LOOK-AHEAD BIAS:
+   All forward excursions and ATR normalizations strictly use the pre-event ATR (ATR_{i-1}).
+   The current bar's ATR or future volatility is never used to normalize past reactions.
+
+3. CENSORED FORWARD HORIZONS:
+   Interactions occurring within the final H bars of the input series have incomplete forward horizons.
+   These are recorded as null/censored, NOT as zero-return failures.
+
+4. COMPLETED BARS ONLY:
+   Callers must supply completed bars. The engine assumes bar close is immutable.
+
+5. VOLUME IS ACTIVITY, NOT LIQUIDITY:
+   Volume comparisons use a trailing 20-bar SMA. This measures activity relative to recent history,
+   not depth of book or order-book liquidity.
+
+6. MANUAL GEOMETRY ENCODING:
+   Geometry anchors encode the user's manual selection. The engine measures interaction with
+   supplied geometry; it does not claim to discover optimal support/resistance levels.
+"""
+
+    # 2. MCP Prompts
+    @server.prompt("evaluate_structure_evidence")
+    def prompt_evaluate_structure(symbol: str, timeframe: str) -> str:
+        """Prompt guiding downstream LLM on how to evaluate market structure evidence."""
+        return f"""You are evaluating market structure evidence for {symbol} on {timeframe}.
+
+Follow this systematic workflow:
+1. Examine `proximity`:
+   - Is price near structure (|distance_atr| < 0.5)?
+   - Is price above, below, or inside the zone?
+2. Examine `interactions`:
+   - How many times has this level been tested?
+   - How recent was the last test?
+3. Examine `rejection_and_bounce`:
+   - Are rejection wicks substantial (>0.35)?
+   - What is the hold rate?
+   - Do forward reactions show clean bounces (>0 ATR) or stalling?
+4. Examine `volume_and_activity`:
+   - Is volume expanding or contracting on re-tests?
+   - If breached, did the breach occur on heavy volume (>1.5x baseline)?
+5. Examine `trajectory`:
+   - Is the defense strengthening (expanding bounces/wicks) or weakening (diminishing returns, deeper penetrations)?
+6. Synthesize:
+   - State purely objective facts and probabilities based on the data.
+   - Do not claim certainty; declare limitations explicitly.
+"""
+
+    @server.prompt("critique_trade_decision")
+    def prompt_critique_trade(symbol: str, decision: str, price: float, rationale: str) -> str:
+        """Prompt guiding downstream LLM on critically auditing a user's trade decision."""
+        return f"""Audit user's trade decision on {symbol}:
+- Proposed Decision: {decision} at {price}
+- Stated Rationale: {rationale}
+
+Evaluation Checklist:
+1. Did the user correctly identify the price level? Check for typos or mislabeled anchors.
+2. Does the structural evidence (wicks, hold rate, reaction velocity) support the user's premise?
+3. Is the user trading against higher-timeframe momentum or major moving averages?
+4. Did the user define a precise invalidation/re-entry level, or rely on vague hope?
+5. State clearly where the user's intuition is verified by facts, and where it is flawed or risky.
+"""
+
+    # 3. MCP Tools
     @server.tool()
     def evaluate_market_structure(
         symbol: str,
         timeframe: str,
-        direction: str,
-        anchor_price: float,
-        bars: list[dict[str, Any]],
+        direction: str = "support",
+        anchor_price: float = 0.0,
+        bars: list[dict[str, Any]] | None = None,
         structure_id: str = "structure-1",
         atr_period: int = 14,
         zone_multiplier: float = 0.5,
+        structure_type: str = "horizontal",
+        point_a: dict[str, Any] | None = None,
+        point_b: dict[str, Any] | None = None,
+        channel_width: float | None = None,
+        opposite_point: dict[str, Any] | None = None,
+        price_low: float | None = None,
+        price_high: float | None = None,
+        regression_lookback: int = 50,
+        regression_band_mult: float = 2.0,
     ) -> dict[str, object]:
-        """Evaluate a supplied horizontal support/resistance zone against OHLCV bars."""
-        parsed = tuple(
-            OHLCVBar(
-                timestamp=datetime.fromisoformat(str(row["timestamp"])),
-                open=float(row["open"]),
-                high=float(row["high"]),
-                low=float(row["low"]),
-                close=float(row["close"]),
-                volume=float(row.get("volume", 0)),
-            )
-            for row in bars
-        )
+        """Evaluate a single supplied market structure (horizontal, trendline, channel, regression, or zone) against OHLCV bars.
+
+        Parameters:
+        - symbol: Instrument identifier (e.g. 'NIFTY', 'AAPL').
+        - timeframe: Bar interval (e.g. '1d', '1h', '15m').
+        - structure_type: 'horizontal', 'trendline', 'parallel_channel', 'regression_channel', or 'zone'.
+        - direction: 'support' (expected below price), 'resistance' (expected above price), or 'two_way'.
+        - anchor_price: Anchor level for horizontal structures.
+        - point_a, point_b: Dicts with 'timestamp' and 'price' for trendlines/channels.
+        - channel_width: Width offset between rails for parallel channels.
+        - price_low, price_high: Price bounds for price zones.
+        - regression_lookback: Lookback bars for linear regression OLS fit.
+        - regression_band_mult: Standard deviation multiplier for regression channel bands.
+        - bars: List of OHLCV dicts (timestamp, open, high, low, close, volume).
+        - atr_period: Period for Wilder ATR (default 14).
+        - zone_multiplier: ATR multiplier for dynamic boundary tolerance (default 0.5).
+
+        Returns:
+        Structured JSON dictionary with proximity, interactions_summary, rejection_and_bounce,
+        penetration_and_break, volume_and_activity, and trajectory strengthening/weakening deltas.
+        """
+        if not bars:
+            raise ValueError("bars list must not be empty")
+
+        parsed_bars = _parse_bars(bars)
+        struct_data: dict[str, Any] = {
+            "id": structure_id,
+            "type": structure_type,
+            "direction": direction,
+            "anchor_price": anchor_price,
+            "point_a": point_a,
+            "point_b": point_b,
+            "channel_width": channel_width,
+            "opposite_point": opposite_point,
+            "price_low": price_low,
+            "price_high": price_high,
+            "lookback_bars": regression_lookback,
+            "band_multiplier": regression_band_mult,
+        }
+        structure = _parse_structure_dict(struct_data, default_id=structure_id)
+
         config = ZoneConfiguration(atr_period=atr_period, multiplier=zone_multiplier)
         request = AnalysisRequest(
             symbol=symbol,
             timeframe=timeframe,
-            structure=HorizontalStructure(
-                structure_id=structure_id,
-                direction=StructureDirection(direction),
-                anchor_price=anchor_price,
-            ),
-            bars=parsed,
+            structure=structure,
+            bars=parsed_bars,
             zone_configurations=(config,),
         )
         return summarize(request, analyze(request))
+
+    @server.tool()
+    def evaluate_structures(
+        symbol: str,
+        timeframe: str,
+        structures: list[dict[str, Any]],
+        bars: list[dict[str, Any]],
+        atr_period: int = 14,
+        zone_multiplier: float = 0.5,
+    ) -> dict[str, object]:
+        """Batch-evaluate multiple structures (support, resistance, channels, lines, zones) returning grouped facts, proximity, and confluence clusters.
+
+        Parameters:
+        - symbol: Instrument identifier.
+        - timeframe: Bar interval.
+        - structures: List of structure dicts (each with 'id', 'type', 'direction', and geometry fields).
+        - bars: List of OHLCV dicts (timestamp, open, high, low, close, volume).
+        - atr_period: Period for Wilder ATR.
+        - zone_multiplier: ATR multiplier for dynamic boundary tolerance.
+
+        Returns:
+        Consolidated dictionary with individual structure evaluations, proximity map,
+        nearest support/resistance levels, and confluence clusters (structures within 0.5 ATR).
+        """
+        if not bars:
+            raise ValueError("bars list must not be empty")
+        if not structures:
+            raise ValueError("structures list must not be empty")
+
+        parsed_bars = _parse_bars(bars)
+        parsed_structures = tuple(
+            _parse_structure_dict(s, default_id=f"structure-{i+1}")
+            for i, s in enumerate(structures)
+        )
+
+        config = ZoneConfiguration(atr_period=atr_period, multiplier=zone_multiplier)
+        request = AnalysisRequest(
+            symbol=symbol,
+            timeframe=timeframe,
+            structures=parsed_structures,
+            bars=parsed_bars,
+            zone_configurations=(config,),
+        )
+        return summarize_multi(analyze_multi(request))
+
+    @server.tool()
+    def audit_trade_entry(
+        symbol: str,
+        entry_price: float,
+        entry_date: str,
+        bars: list[dict[str, Any]],
+        structure_level: float | None = None,
+        structure_direction: str = "support",
+        stated_reason: str | None = None,
+        atr_period: int = 14,
+        range_windows: list[int] | None = None,
+        momentum_windows: list[int] | None = None,
+        sma_periods: list[int] | None = None,
+        volume_baseline_period: int = 20,
+        upper_range_threshold: float = 80.0,
+        lower_range_threshold: float = 20.0,
+        momentum_negative_threshold: float = 0.0,
+        wick_defense_threshold: float = 0.35,
+        volume_expansion_threshold: float = 1.3,
+        structure_proximity_atr_threshold: float = 1.0,
+    ) -> dict[str, object]:
+        """Audit a trade entry by evaluating range position, moving averages, momentum velocity, candle anatomy, and caller-defined threshold conditions.
+
+        All lookback windows, timeframes, and threshold boundaries are fully configurable.
+        Outputs strictly objective mathematical facts and data without moralizing, categorical buy/sell recommendations, or arbitrary heuristics.
+
+        Parameters:
+        - symbol: Instrument identifier.
+        - entry_price: Execution price of the lot.
+        - entry_date: Date of the entry (e.g. '2026-02-25').
+        - bars: Historical OHLCV bars up to and including the entry date.
+        - structure_level: The technical support/resistance level the trade relied on (optional).
+        - structure_direction: 'support' or 'resistance'.
+        - stated_reason: User's rationale/notes for entering the trade (optional).
+        - atr_period: Period for Wilder ATR (default 14).
+        - range_windows: Lookback bar counts for range percentiles (default [20, 60, 252]).
+        - momentum_windows: Lookback bar counts for momentum percentage returns (default [5, 20, 60]).
+        - sma_periods: Moving average periods (default [20, 50, 200]).
+        - volume_baseline_period: Period for trailing volume baseline (default 20).
+        - upper_range_threshold: Threshold for high-range test (default 80.0).
+        - lower_range_threshold: Threshold for low-range test (default 20.0).
+        - momentum_negative_threshold: Threshold for negative momentum check (default 0.0).
+        - wick_defense_threshold: Lower/upper wick ratio threshold (default 0.35).
+        - volume_expansion_threshold: Volume expansion multiple vs baseline (default 1.3).
+        - structure_proximity_atr_threshold: Proximity threshold in ATR multiples (default 1.0).
+
+        Returns:
+        Structured audit dictionary with range percentiles, SMA distances, momentum metrics,
+        candle anatomy, and parametric threshold evaluations.
+        """
+        if not bars:
+            raise ValueError("bars list must not be empty")
+
+        parsed_bars = _parse_bars(bars)
+        direction = StructureDirection.RESISTANCE if structure_direction.lower() in {"res", "resistance"} else StructureDirection.SUPPORT
+        cfg = DiagnosticConfig(
+            range_windows=tuple(range_windows) if range_windows is not None else (20, 60, 252),
+            momentum_windows=tuple(momentum_windows) if momentum_windows is not None else (5, 20, 60),
+            sma_periods=tuple(sma_periods) if sma_periods is not None else (20, 50, 200),
+            volume_baseline_period=volume_baseline_period,
+            upper_range_threshold=upper_range_threshold,
+            lower_range_threshold=lower_range_threshold,
+            momentum_negative_threshold=momentum_negative_threshold,
+            wick_defense_threshold=wick_defense_threshold,
+            volume_expansion_threshold=volume_expansion_threshold,
+            structure_proximity_atr_threshold=structure_proximity_atr_threshold,
+        )
+        result = audit_entry(
+            symbol=symbol,
+            entry_price=entry_price,
+            entry_date=entry_date,
+            bars=parsed_bars,
+            structure_level=structure_level,
+            structure_direction=direction,
+            stated_reason=stated_reason,
+            atr_period=atr_period,
+            config=cfg,
+        )
+        return summarize_entry_audit(result)
 
     return server
 

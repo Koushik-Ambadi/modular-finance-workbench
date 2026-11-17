@@ -1,8 +1,14 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
 import pytest
 
-from market_structure_evidence_engine.mcp_server import ServerConfig, get_server_config
+from market_structure_evidence_engine.mcp_server import (
+    ServerConfig,
+    create_server,
+    get_server_config,
+)
 
 
 def test_default_server_config_preserves_stdio_entry_point() -> None:
@@ -33,3 +39,143 @@ def test_invalid_server_config_is_rejected(
 ) -> None:
     with pytest.raises(ValueError, match=message):
         get_server_config(values)
+
+
+def _sample_bars() -> list[dict[str, object]]:
+    base = datetime(2026, 1, 1, 9, 30, tzinfo=timezone.utc)
+    return [
+        {
+            "timestamp": (base + timedelta(hours=i)).isoformat(),
+            "open": 100.0 + i * 0.2,
+            "high": 102.0 + i * 0.2,
+            "low": 99.0 + i * 0.2,
+            "close": 101.0 + i * 0.2,
+            "volume": 1000.0 + i * 10,
+        }
+        for i in range(25)
+    ]
+
+
+def test_mcp_tool_evaluate_market_structure_horizontal() -> None:
+    server = create_server()
+    tool = server._tool_manager.get_tool("evaluate_market_structure")
+    bars = _sample_bars()
+
+    res = tool.fn(
+        symbol="NIFTY",
+        timeframe="1h",
+        direction="support",
+        anchor_price=100.0,
+        bars=bars,
+        structure_id="nifty-sup-1",
+    )
+    assert res["symbol"] == "NIFTY"
+    assert res["structure"]["id"] == "nifty-sup-1"
+    assert "proximity" in res
+    assert "rejection_and_bounce" in res
+    assert "trajectory" in res
+
+
+def test_mcp_tool_evaluate_market_structure_trendline() -> None:
+    server = create_server()
+    tool = server._tool_manager.get_tool("evaluate_market_structure")
+    bars = _sample_bars()
+
+    res = tool.fn(
+        symbol="NIFTY",
+        timeframe="1h",
+        structure_type="trendline",
+        direction="support",
+        structure_id="line-1",
+        point_a={"timestamp": bars[0]["timestamp"], "price": 99.0},
+        point_b={"timestamp": bars[15]["timestamp"], "price": 102.0},
+        bars=bars,
+    )
+    assert res["structure"]["type"] == "trendline"
+    assert "proximity" in res
+
+
+def test_mcp_tool_evaluate_market_structure_zone() -> None:
+    server = create_server()
+    tool = server._tool_manager.get_tool("evaluate_market_structure")
+    bars = _sample_bars()
+
+    res = tool.fn(
+        symbol="NIFTY",
+        timeframe="1h",
+        structure_type="zone",
+        direction="support",
+        price_low=98.0,
+        price_high=102.0,
+        bars=bars,
+    )
+    assert res["structure"]["type"] == "zone"
+
+
+def test_mcp_tool_evaluate_structures_batch() -> None:
+    server = create_server()
+    tool = server._tool_manager.get_tool("evaluate_structures")
+    bars = _sample_bars()
+
+    structures = [
+        {"id": "sup-1", "type": "horizontal", "direction": "support", "anchor_price": 100.0},
+        {"id": "zone-1", "type": "zone", "direction": "support", "price_low": 99.5, "price_high": 100.5},
+        {"id": "res-1", "type": "horizontal", "direction": "resistance", "anchor_price": 125.0},
+    ]
+
+    res = tool.fn(
+        symbol="NIFTY",
+        timeframe="1h",
+        structures=structures,
+        bars=bars,
+    )
+    assert res["symbol"] == "NIFTY"
+    assert res["structures_count"] == 3
+    assert len(res["structures"]) == 3
+    assert len(res["confluence_clusters"]) >= 1
+    assert res["nearest_support"] is not None
+    assert res["nearest_resistance"] is not None
+
+
+def test_mcp_tool_audit_trade_entry() -> None:
+    server = create_server()
+    tool = server._tool_manager.get_tool("audit_trade_entry")
+    bars = _sample_bars()
+
+    res = tool.fn(
+        symbol="NIFTY",
+        entry_price=105.0,
+        entry_date="2026-01-02",
+        bars=bars,
+        structure_level=100.0,
+        stated_reason="testing support at multi-year low",
+    )
+    assert res["symbol"] == "NIFTY"
+    assert "diagnostics" in res
+    assert "premise_verification" in res
+    assert "factual_observations" in res
+
+
+def test_mcp_tool_audit_trade_entry_custom_config() -> None:
+    server = create_server()
+    tool = server._tool_manager.get_tool("audit_trade_entry")
+    bars = _sample_bars()
+
+    res = tool.fn(
+        symbol="NIFTY",
+        entry_price=105.0,
+        entry_date="2026-01-02",
+        bars=bars,
+        structure_level=100.0,
+        stated_reason="testing support at low",
+        range_windows=[10, 20],
+        momentum_windows=[5, 10],
+        upper_range_threshold=70.0,
+    )
+    assert res["symbol"] == "NIFTY"
+    assert "diagnostics" in res
+    assert "range_positions" in res["diagnostics"]
+    assert "threshold_exceedances" in res["diagnostics"]
+    assert "range_above_upper_threshold" in res["diagnostics"]["threshold_exceedances"]
+
+

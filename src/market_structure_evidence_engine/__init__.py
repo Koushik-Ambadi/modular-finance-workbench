@@ -1,21 +1,53 @@
-"""Evidence calculations for user-supplied horizontal market structures."""
+"""Evidence calculations for user-supplied market structures."""
 
-from .evaluation import analyze
+from .evaluation import analyze, analyze_multi, audit_entry
 from .models import (
     AnalysisRequest,
     AnalysisResult,
+    DiagnosticConfig,
+    EntryAuditResult,
     HorizontalStructure,
+    MultiStructureResult,
     OHLCVBar,
+    ParallelChannelStructure,
+    RegressionChannelStructure,
+    SingleStructureEvaluation,
+    StructuralDiagnostics,
+    StructureDefinition,
     StructureDirection,
+    StructureMetrics,
+    StructureType,
+    TrendlinePoint,
+    TrendlineStructure,
     ZoneConfiguration,
+    ZoneStructure,
 )
+from .summary import summarize, summarize_entry_audit, summarize_multi
 
 __all__ = [
     "AnalysisRequest",
     "AnalysisResult",
+    "DiagnosticConfig",
+    "EntryAuditResult",
     "HorizontalStructure",
+    "MultiStructureResult",
     "OHLCVBar",
+    "ParallelChannelStructure",
+    "RegressionChannelStructure",
+    "SingleStructureEvaluation",
+    "StructuralDiagnostics",
+    "StructureDefinition",
     "StructureDirection",
+    "StructureMetrics",
+    "StructureType",
+    "TrendlinePoint",
+    "TrendlineStructure",
     "ZoneConfiguration",
+    "ZoneStructure",
     "analyze",
+    "analyze_multi",
+    "audit_entry",
+    "summarize",
+    "summarize_entry_audit",
+    "summarize_multi",
 ]

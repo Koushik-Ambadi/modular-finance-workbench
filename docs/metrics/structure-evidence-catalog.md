@@ -3,6 +3,7 @@
 Status: living implementation and methodology index; method fields must be
 completed before code emits them.
 Created: 2026-11-07
+Updated: 2026-11-16
 Update trigger: a metric is defined, implemented, evaluated, changed, or retired.
 Source of truth for: structure-evidence families, trust claims, failure modes,
 and method lifecycle.
@@ -18,7 +19,7 @@ predictive. “Trust” is supported by traceable inputs, deterministic formulas
 independent numerical checks, and empirical stability studies—not by an
 arbitrary confidence scalar.
 
-- Current: in package code; not yet verified as of the last recorded code review.
+- Current: in package code; covered by automated deterministic unit tests and backtest harness.
 - Defined: method documentation exists; not necessarily implemented.
 - Candidate: owner requested the observation, but event or formula semantics remain open.
 - Unavailable from OHLCV: requires another source or an explicitly named proxy.
@@ -26,92 +27,80 @@ arbitrary confidence scalar.
 ## Requested evidence inventory
 
 | Family | Separate measurements requested | Why a downstream consumer may use them | Status and constraints |
-|---|---|---|
-| Geometry/zone | Exact user anchor points; timestamped line/band bounds; zone width and width/ATR; boundary slope; channel width; regression residual dispersion/fit diagnostics where applicable | Show where the structure lies over time and how much tolerance/fit error surrounds it; enable normalized cross-window comparisons. | Horizontal ATR zone is documented and implemented but unverified. Other geometry/width methods remain candidates; no automated discovery. |
-| ATR/volatility | Wilder ATR, ATR percent, realized return volatility over named window; optional range-based estimators after comparison | Provide local movement scale to interpret distances/excursions and distinguish raw price units from volatility-normalized units. | ATR implementation exists, unverified. Each timeframe and as-of value must remain separate; window/estimator choice changes values. |
-| Interactions | Episode count; candles/bars and elapsed duration per episode; approach from above/below/inside; touch/wick/body distinctions; time between episodes; gap/time away; near-boundary distance; touch distribution across structure boundaries | Describe how often and from which side price meets the supplied geometry, how long events last, and how interactions are spaced. | Episode semantics documented, code unverified. Near approach, gap and duration semantics remain open; define edge inclusivity and moving-zone behavior. |
-| Reaction path | Favorable/adverse excursion in price, percent, and pre-event ATR units; time/bars to excursion; return distance and time; post-touch extrema; reaction direction; sample count and censored count | Quantify observed movement after an interaction and how long the movement took, without labeling it a good or bad reaction. | Candidate. Must use a fixed, declared forward horizon and pre-event normalization. OHLC may not reveal intrabar event ordering; represent ties/ambiguity. |
-| Boundary crossing | Wick penetration and close beyond zone; outside-close count/run length; continuation distance/time; return/re-entry; retest count, side and delay; subsequent interaction from opposite side (role-change evidence) | Separate a wick probe, a closing crossing, time outside, continuation, and later return/retest so downstream can inspect each stage. | Candidate descriptive events, not “confirmed breakout”, “rejection”, or permanent role change. Event thresholds/horizons remain open. |
-| Candle behavior | Body, range, upper/lower wick, body/wick ratios, close location; event candle count and descriptive pattern labels after definitions | Show the candle shapes and closes observed at the event without hiding the raw OHLC anatomy in a label. | Raw anatomy defined and implemented, unverified. Pattern names need versioned context thresholds; OHLC alone does not reveal path. |
-| Volume/activity | Raw volume, dollar-volume proxy, volume versus trailing baseline at touch/crossing and reaction horizon | Show observed activity and whether it differs from the declared trailing baseline at an event. | Candidate. Baseline window, adjustment, units and zero-volume behavior open. A volume proxy is not order-book liquidity. |
-| Liquidity | Quoted spread/depth/turnover only when source provides those data; separately named OHLCV-based dollar-turnover proxy if chosen | Describe trading frictions/available depth only when the source actually measures them, or clearly label a turnover proxy. | Not directly observable from OHLCV; source and proxy validity must be declared. Never emit false precision. |
-| Momentum/relative strength | Named price return/momentum windows; relative return or relative-price series against user-selected benchmark; later an explicit benchmark selector | Place the structure interaction in the context of recent instrument movement and user-selected benchmark-relative performance. | Candidate. Use aligned observations and common dates. “Relative strength” is not automatically RSI. |
-| Scenario geometry | Distance from latest completed close (reference entry) to explicit target/stop/invalidation; arithmetic reward/risk ratio for user-supplied direction and levels | Give downstream a reproducible distance calculation under supplied levels and the agreed current-close reference. | Candidate, requires all scenario inputs. It is arithmetic only, not a recommendation; no executable-fill assumption. |
-| Cross-timeframe | Same observations by requested candle interval; optional child-bar path under parent event; compare direction/geometry without merging counts | Reveal whether separate timeframe views agree or differ while preserving their own candle counts and context. | Candidate. Session/calendar alignment and as-of cutoffs are mandatory. |
-| Historical change | Raw episode chronology, time-since-last interaction, intervals, changing excursions/volume; optional separately named recency summaries | Let a downstream consumer inspect whether observed event intervals and measurements changed through the declared history. | Raw time series first. No decay weight/half-life selected. |
+|---|---|---|---|
+| Geometry/zone | Exact user anchor points; timestamped line/band bounds; zone width and width/ATR; boundary slope; channel width; regression residual dispersion/fit diagnostics where applicable | Show where the structure lies over time and how much tolerance/fit error surrounds it; enable normalized cross-window comparisons. | Implemented and verified (`multi-geometry-evidence-v1`): horizontal ATR zone, 2-point trendline, parallel channel, OLS linear regression channel, and fixed price zones. |
+| ATR/volatility | Wilder ATR, ATR percent, realized return volatility over named window; optional range-based estimators after comparison | Provide local movement scale to interpret distances/excursions and distinguish raw price units from volatility-normalized units. | Implemented and verified (`sr-zone-atr-wilder-v1`). Pre-event ATR strictly used to prevent look-ahead bias. |
+| Interactions | Episode count; candles/bars and elapsed duration per episode; approach from above/below/inside; touch/wick/body distinctions; time between episodes; gap/time away; near-boundary distance | Describe how often and from which side price meets the supplied geometry, how long events last, and how interactions are spaced. | Implemented and verified (`sr-interaction-episode-v1`). Episode grouping and gap metrics fully tested. |
+| Reaction path | Favorable/adverse excursion in price, percent, and pre-event ATR units; time/bars to excursion; directional reaction returns at 1, 3, 5 bars; favorable bounce ratio | Quantify observed movement after an interaction and how long the movement took, without labeling it a good or bad reaction. | Implemented and verified (`reaction-excursion-v1`). Uses fixed forward horizons (1, 3, 5 bars) with pre-event ATR normalization. Censored at series end. |
+| Boundary crossing | Wick penetration vs closing breach; run lengths of consecutive breaches; false breakout count (cross and return within 1-3 bars); hold rate | Separate a wick probe from a confirmed close beyond boundary, so downstream can inspect each stage. | Implemented and verified. Hold rate = `(touches - close_breaches) / touches`. |
+| Candle behavior | Body, range, upper/lower wick, body/wick ratios, close location, rejection wick ratio | Show the candle shapes and rejection defense observed at the event without hiding raw anatomy in a label. | Implemented and verified (`candle-morphology-v1`). Rejection wick ratio captures lower wick for support, upper wick for resistance. |
+| Volume/activity | Raw volume, volume vs trailing 20-bar baseline at touch, breach, and latest bar | Show observed activity and whether it differs from the trailing baseline at an event. | Implemented and verified. Baseline uses up to 20 prior completed candles. |
+| Trajectory (Strengthening vs Weakening) | Reaction return delta, rejection wick delta, test gap delta, penetration depth delta | Compare recent interactions against historical interactions to provide mathematical facts on whether defense is expanding or decaying. | Implemented and verified (`trajectory-evidence-v1`). Outputs signed differences; requires >= 3 touches. |
+| Cross-structure confluence | Proximity sorting, nearest support, nearest resistance, confluence clusters within 0.5 ATR | Present a multi-structural level map showing overlapping zones across timeframes or types. | Implemented and verified (`cross-structure-confluence-v1`). |
 
-Definitions of “gap widening”, “touch strength”, “reaction decay”, “structure
-break”, “retest”, “support turns to resistance”, and “reaction back” remain
-ambiguous unless expressed as event rules over price boundaries and time. The
-first version reports measurements that directly support those questions and
-does not invent a common strength scale.
+## Implemented Method Records
 
-## Failure modes to surface
+### Method: `multi-geometry-evidence-v1`
+- **Supported Geometries**:
+  1. `HorizontalStructure`: Constant anchor price $P$, dynamic boundary $P \pm k \times \text{ATR}_{t-1}$.
+  2. `TrendlineStructure`: Interpolated/extrapolated line $P(i) = m \times i + c$ anchored by points $A(t_A, p_A)$ and $B(t_B, p_B)$. Slope $m = (p_B - p_A) / (i_B - i_A)$. Boundary tolerance $k \times \text{ATR}_{t-1}$.
+  3. `ParallelChannelStructure`: Baseline $P_{base}(i) = m \times i + c_{base}$, parallel rail $P_{opp}(i) = m \times i + c_{opp}$, midline $M(i) = (P_{base} + P_{opp}) / 2$, channel width $W = |c_{opp} - c_{base}|$.
+  4. `RegressionChannelStructure`: OLS linear regression over lookback window $K$:
+     $$\bar{x} = \frac{1}{K}\sum x, \quad \bar{y} = \frac{1}{K}\sum y$$
+     $$m = \frac{\sum (x - \bar{x})(y - \bar{y})}{\sum (x - \bar{x})^2}, \quad c = \bar{y} - m\bar{x}$$
+     Standard error $s_e = \sqrt{\frac{\sum e^2}{K - 2}}$. Upper/lower bands: $m \cdot i + c \pm \text{mult} \times s_e$. $R^2 = 1 - \frac{\text{SSR}}{\text{SST}}$.
+  5. `ZoneStructure`: Constant horizontal band $[P_{low}, P_{high}]$, midpoint $(P_{low} + P_{high}) / 2$, width $P_{high} - P_{low}$.
+- **Input Constraints**: Timezone-aware timestamps, chronological order, non-zero bar count.
 
-- Manual anchors/geometry encode the user's selection. Their quality is not
-  measured by counting later contacts, and retrospectively selected geometry
-  cannot be treated as an unbiased historical discovery.
-- ATR-zone width and all touch counts depend on ATR length/multiplier. Report
-  the chosen configuration and keep sensitivity variants separate.
-- Candle ranges do not show intrabar order. If both boundaries/thresholds are
-  crossed in one OHLC bar, event ordering is ambiguous unless lower-timeframe
-  data resolves it.
-- Forward reaction windows at the end of the input are censored; a short
-  observed excursion is not a zero/failure outcome.
-- Ratio metrics can be undefined with zero denominators or insufficient bars;
-  preserve null plus reason and sample count.
-- Historical tests can overstate value through look-ahead, survivorship,
-  post-hoc thresholds, overlapping windows, multiple comparisons, regime shifts,
-  source revisions, unmodeled costs and repeated metric/window searches.
-- Vendor volume, adjustment conventions, timezone/session rules, benchmark
-  calendars and free-feed history limitations can make similar series
-  non-comparable.
+### Method: `reaction-excursion-v1`
+- **Equation**:
+  For touch bar $i$ and horizon $h \in \{1, 3, 5\}$:
+  $$\Delta P_h = C_{i+h} - C_i$$
+  $$\text{Return}_h = \frac{\Delta P_h}{C_i} \times 100\%$$
+  $$\text{Directional Return} = \begin{cases} +\text{Return}_h & \text{if Support} \\ -\text{Return}_h & \text{if Resistance} \end{cases}$$
+  $$\text{ATR Excursion} = \frac{\Delta P_h}{\text{ATR}_{i-1}}$$
+- **Normalization**: Pre-event ATR ($\text{ATR}_{i-1}$) is strictly used to eliminate look-ahead bias.
+- **Censoring**: If $i + h \ge N$, return is recorded as `None` (censored due to series termination).
+- **Favorable Bounce Ratio**: Fraction of valid touch reactions with positive 3-bar directional return.
 
-## Geometry coverage
+### Method: `trajectory-evidence-v1`
+- **Equation**:
+  Partitions touches $M \ge 3$ into recent group (last $K = \min(3, M // 2)$ touches) and historical group (earlier touches).
+  $$\Delta \text{reaction} = \text{median}(\text{recent 3-bar returns}) - \text{median}(\text{historical 3-bar returns})$$
+  $$\Delta \text{wick} = \text{median}(\text{recent rejection wicks}) - \text{median}(\text{historical rejection wicks})$$
+  $$\Delta \text{gap} = \text{median}(\text{recent bar intervals}) - \text{median}(\text{historical bar intervals})$$
+  $$\Delta \text{depth} = \text{median}(\text{recent penetration depths}) - \text{median}(\text{historical penetration depths})$$
+- **Interpretation**: Strictly mathematical deltas. A positive reaction delta and positive wick delta indicate expanding bounces and defense; negative reaction delta and deeper penetration indicate diminishing bounce reaction and absorption.
 
-Planned user-supplied geometry types are:
+### Method: `cross-structure-confluence-v1`
+- **Clustering Rule**: Identifies structures whose reference levels at the latest bar fall within $0.5 \times \text{ATR}$ (or 0.75% price distance) of each other.
+- **Output**: Reports cluster price range $[\min(L), \max(L)]$, mean level, distance to reference price, and member structure IDs. Identifies nearest support and resistance relative to reference close.
 
-1. horizontal support/resistance zone (current code: only implemented type);
-2. one manually defined trendline, with its anchor times/prices and tested side;
-3. manually defined parallel channel (upper/lower lines or one line plus
-   explicit offset);
-4. regression channel (declared fit window, regressor, centerline and a
-   separately selected/documented residual-width method);
-5. horizontal price range, followed by other shapes only after a geometry
-   contract defines boundaries over time.
+---
 
-Do not treat two fitting algorithms with different anchor semantics as one
-structure ID. Geometry construction/fit and subsequent price-interaction
-evidence are separate result sections. The first MCP surface may accept
-multiple structures over the same cached candle set, but each structure keeps
-its own timeframe, geometry and observations.
+## 7. Parametric Structural Diagnostics & Configurable Thresholds
 
-## Method record required per emitted field
+In accordance with PRJ-001, the engine does not emit qualitative, pejorative, or opinionated labels (no "falling knife", "chasing", or "bad trade" heuristics). All lookback windows, moving average periods, and threshold levels are fully parameterized and configurable via `DiagnosticConfig`.
 
-Every metric owner states: method ID/version; equation; price/volume units and
-sign; input source and bar timestamps; timeframe/window/horizon; use of only
-information available as-of the event; parameter rationale/candidates and the
-selected method; missing/short-sample/censored and tie behavior; worked values;
-deterministic implementation checks; empirical evaluation status; known
-failure regimes; what it measures and does not establish; and the reason it is
-useful to a downstream consumer. Null plus a reason represents unavailable
-evidence; zero means a measured zero only.
+### Configurable Parameters
+- `range_windows`: Bar count windows for high-low range percentiles (default: `[20, 60, 252]`).
+- `momentum_windows`: Bar count windows for percentage return calculation (default: `[5, 20, 60]`).
+- `sma_periods`: Moving average periods (default: `[20, 50, 200]`).
+- `volume_baseline_period`: Window for trailing average volume baseline (default: `20`).
+- `upper_range_threshold`: Threshold for upper-range location test (default: `80.0%`).
+- `lower_range_threshold`: Threshold for lower-range location test (default: `20.0%`).
+- `momentum_negative_threshold`: Directional rate-of-change threshold (default: `0.0%`).
+- `wick_defense_threshold`: Rejection wick ratio threshold (default: `0.35`).
+- `volume_expansion_threshold`: Volume expansion multiple vs baseline (default: `1.3x`).
+- `structure_proximity_atr_threshold`: Distance in ATR multiples to consider near structure (default: `1.0`).
 
-## Legacy candidate audit
+### Continuous Measurements
+- `range_positions`: Exact percentile within range $[0\% = \text{low}, 100\% = \text{high}]$ for every configured window.
+- `sma_values` & `sma_distances_percent`: Absolute price and percentage distance from each configured moving average.
+- `trend_alignment`: Moving average stack ordering (`bullish_stacked`, `bearish_stacked`, `pullback_above_200_sma`, `rally_below_200_sma`, `mixed_alignment`).
+- `momentum_percent`: Directional return over each configured momentum window.
+- `intrabar_close_location`: Candle close position within total bar range $[0.0 = \text{low}, 1.0 = \text{high}]$.
+- `lower_wick_ratio`, `upper_wick_ratio`, `body_ratio`: Anatomy ratios relative to candle range.
+- `volume_ratio_vs_baseline`: Ratio of evaluation bar volume to trailing baseline average.
+- `threshold_exceedances`: Factual boolean evaluation of caller-configured thresholds without moralizing or categorical decisions.
 
-The preserved Python POC exposes ATR, reaction strength, breakout strength,
-rejection strength, respect count, touch quality, and ATR volatility context.
-It is a discovery inventory, not a validated method list. In particular,
-engine/calculations/touch_analysis.py evaluates the entire suffix after each
-touch and reaction_strength.py normalizes by the latest full-series ATR.
-Thus historical touch outputs can use future data, have unequal forward
-horizons, and select a direction from the largest eventual move. The POC's
-breakout_strength.py, rejection_strength.py, and touch_quality.py mix
-arbitrary weighted terms and threshold-derived confidence. Those scores are
-not adopted. Reimplement only the constituent measurements under fixed
-event-time windows and evaluate them against separately defined outcomes.
-
-The workspace POC also records support/resistance, trendlines, channels,
-Fibonacci levels and 1D/1W/5W/1M perspectives. Its scored/grouped output and
-Fibonacci semantics are not accepted by this catalog without a dedicated
-method decision.
