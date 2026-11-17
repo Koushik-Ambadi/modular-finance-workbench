@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Facts-first portfolio and benchmark analytics dashboard">
   <title>Portfolio Lens</title>
-  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="./static/styles.css">
 </head>
 <body>
   <div class="app-shell">
@@ -14,27 +14,37 @@
         <span class="brand-mark">PL</span>
         <div><strong>Portfolio Lens</strong><small>Facts before forecasts</small></div>
       </div>
+
+      <div class="sidebar-overview">
+        <button id="consolidatedNavButton" class="portfolio-item consolidated-item">
+          <strong>📊 Consolidated View</strong>
+          <small>All portfolios &amp; insights</small>
+        </button>
+      </div>
+
       <div class="sidebar-heading">
         <span>Portfolios</span>
-        <button id="newPortfolioButton" class="icon-button" aria-label="Create portfolio">+</button>
+        <button id="newPortfolioButton" class="icon-button" aria-label="Create portfolio" title="Create new portfolio">+</button>
       </div>
       <nav id="portfolioList" class="portfolio-list" aria-label="Portfolios"></nav>
+
       <div class="sidebar-note">
         <span class="eyebrow">Boundary</span>
-        <p>Historical evidence and transparent heuristics. No trade recommendations.</p>
-        <a href="/methodology" target="_blank" rel="noreferrer">Metric methodology ↗</a><br>
-        <a href="/docs" target="_blank" rel="noreferrer">OpenAPI ↗</a>
+        <p>Historical evidence, plain-English hints, and transparent heuristics. No trade recommendations.</p>
+        <a href="./methodology" target="_blank" rel="noreferrer">Metric methodology ↗</a><br>
+        <a href="./docs" target="_blank" rel="noreferrer">OpenAPI ↗</a>
       </div>
     </aside>
 
     <main class="main-content">
       <header class="topbar">
         <div>
-          <div class="eyebrow">Portfolio intelligence / historical</div>
+          <div class="eyebrow" id="topbarEyebrow">Portfolio intelligence / historical</div>
           <h1 id="portfolioTitle">Loading portfolios…</h1>
           <div id="portfolioMeta" class="subtle">Preparing local data</div>
         </div>
         <div class="topbar-actions">
+          <button id="themeToggleButton" class="button button-secondary" title="Switch between Light and Dark mode">🌙 Dark mode</button>
           <button id="editPortfolioButton" class="button button-secondary">Settings</button>
           <button id="refreshButton" class="button button-primary"><span class="refresh-icon">↻</span> Refresh data</button>
         </div>
@@ -42,89 +52,204 @@
 
       <div id="statusBanner" class="status-banner" role="status">Loading portfolio state…</div>
 
-      <section id="summaryCards" class="summary-grid" aria-label="Portfolio summary"></section>
+      <!-- Single Portfolio View Container -->
+      <div id="singlePortfolioView">
+        <section id="summaryCards" class="summary-grid" aria-label="Portfolio summary"></section>
 
-      <section class="panel performance-panel">
-        <div class="panel-header">
-          <div><span class="eyebrow">Growth of 1.00</span><h2>Portfolio vs benchmark</h2></div>
-          <div class="legend"><span><i class="dot portfolio-dot"></i> Portfolio</span><span><i class="dot benchmark-dot"></i> Benchmark</span></div>
-        </div>
-        <div id="performanceChart" class="chart" aria-label="Cumulative performance chart"></div>
-      </section>
-
-      <div class="two-column">
-        <section class="panel">
-          <div class="panel-header"><div><span class="eyebrow">Explainable outputs</span><h2>Metric ledger</h2></div><span id="metricCount" class="pill">0 methods</span></div>
-          <div class="tab-row" role="tablist">
-            <button class="tab active" data-metric-filter="all">All</button>
-            <button class="tab" data-metric-filter="fact">Facts</button>
-            <button class="tab" data-metric-filter="derived">Derived</button>
-          </div>
-          <div id="metricLedger" class="metric-ledger"></div>
-        </section>
-        <section class="panel">
-          <div class="panel-header"><div><span class="eyebrow">Rule-based / not facts</span><h2>Investigation queue</h2></div><span class="pill pill-amber">Heuristics</span></div>
-          <div id="heuristicList" class="heuristic-list"></div>
-        </section>
-      </div>
-
-      <section class="panel">
-        <div class="panel-header">
-          <div><span class="eyebrow">Current positions</span><h2>Holdings and benchmark behavior</h2></div>
-          <button id="addLotButton" class="button button-secondary">+ Add stock / average</button>
-        </div>
-        <div class="table-wrap"><table>
-          <thead><tr><th>Stock</th><th class="number">Units</th><th class="number">Weight</th><th class="number">Market value</th><th class="number">Unrealized P&amp;L</th><th class="number">Realized P&amp;L</th><th class="number">Ann. return</th><th class="number">Beta</th><th></th></tr></thead>
-          <tbody id="holdingsTable"></tbody>
-        </table></div>
-      </section>
-
-      <section class="panel" id="stockAnalysisPanel">
-        <div class="panel-header">
-          <div><span class="eyebrow">Individual stock analysis</span><h2 id="stockAnalysisTitle">Select a holding</h2></div>
-          <div id="stockSelector" class="stock-selector" role="tablist"></div>
-        </div>
-        <div id="stockAnalysisSummary" class="stock-summary"></div>
-        <div id="stockMetricLedger" class="metric-ledger stock-metrics"></div>
-      </section>
-
-      <section class="panel realized-panel">
-        <div class="panel-header">
-          <div><span class="eyebrow">Closed units / FIFO</span><h2>Realized P&amp;L</h2></div>
-          <div class="period-controls">
-            <select id="realizedPeriod" aria-label="Realized profit period">
-              <option value="all">All time</option>
-              <option value="quarter">Current quarter</option>
-              <option value="fiscal_year">Current FY</option>
-              <option value="custom">Custom dates</option>
-            </select>
-            <div id="customPeriod" class="custom-period hidden">
-              <input id="realizedStart" placeholder="DD/MM/YYYY" inputmode="numeric" aria-label="Realized period start">
-              <span>to</span>
-              <input id="realizedEnd" placeholder="DD/MM/YYYY" inputmode="numeric" aria-label="Realized period end">
-              <button id="applyRealizedPeriod" class="button button-secondary" type="button">Apply</button>
+        <!-- Benchmark Comparison Scorecard -->
+        <section class="panel benchmark-panel">
+          <div class="panel-header">
+            <div>
+              <span class="eyebrow">Benchmark performance comparison</span>
+              <h2>Your portfolio vs market, gold &amp; fixed deposit</h2>
+            </div>
+            <div class="legend">
+              <span class="legend-item"><i class="dot portfolio-dot"></i> Portfolio</span>
+              <span class="legend-item"><i class="dot benchmark-dot"></i> Nifty 50</span>
+              <span class="legend-item"><i class="dot gold-dot"></i> Gold ETF</span>
+              <span class="legend-item"><i class="dot fd-dot"></i> Bank FD (7% p.a.)</span>
             </div>
           </div>
+          <div id="benchmarkCards" class="benchmark-grid"></div>
+          <div id="performanceChart" class="chart" aria-label="Cumulative performance chart"></div>
+          <div id="benchmarkVerdicts" class="benchmark-verdicts"></div>
+        </section>
+
+        <div class="two-column">
+          <section class="panel">
+            <div class="panel-header">
+              <div><span class="eyebrow">Explainable outputs</span><h2>Metric ledger &amp; plain hints</h2></div>
+              <span id="metricCount" class="pill">0 methods</span>
+            </div>
+            <div class="tab-row" role="tablist">
+              <button class="tab active" data-metric-filter="all">All</button>
+              <button class="tab" data-metric-filter="fact">Facts</button>
+              <button class="tab" data-metric-filter="derived">Ratios</button>
+              <button class="tab" data-metric-filter="plain">Plain-English guide</button>
+            </div>
+            <div id="metricLedger" class="metric-ledger"></div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-header">
+              <div><span class="eyebrow">Rule-based / not facts</span><h2>Investigation queue</h2></div>
+              <span class="pill pill-amber">Heuristics</span>
+            </div>
+            <div id="heuristicList" class="heuristic-list"></div>
+          </section>
         </div>
-        <div id="realizedSummary" class="realized-summary"></div>
-      </section>
 
-      <div class="two-column lower-grid">
         <section class="panel">
-          <div class="panel-header"><div><span class="eyebrow">Capital entries</span><h2>Dated lots</h2></div><span id="lotCount" class="pill">0 lots</span></div>
-          <div id="lotsTable" class="lot-list"></div>
+          <div class="panel-header">
+            <div>
+              <span class="eyebrow">Current positions</span>
+              <h2>Holdings and performance</h2>
+            </div>
+            <div class="panel-header-actions">
+              <label class="sort-selector-label subtle">
+                <span>Sort by:</span>
+                <select id="holdingsSortSelect" aria-label="Sort holdings table">
+                  <option value="weight_desc">Weight (High → Low)</option>
+                  <option value="weight_asc">Weight (Low → High)</option>
+                  <option value="market_value_desc">Market Value (High → Low)</option>
+                  <option value="market_value_asc">Market Value (Low → High)</option>
+                  <option value="unrealized_pnl_desc">Unrealized P&amp;L (High → Low)</option>
+                  <option value="unrealized_pnl_asc">Unrealized P&amp;L (Low → High)</option>
+                  <option value="name_asc">Stock Name (A → Z)</option>
+                  <option value="name_desc">Stock Name (Z → A)</option>
+                  <option value="annualized_return_desc">Annual Return (High → Low)</option>
+                  <option value="annualized_return_asc">Annual Return (Low → High)</option>
+                  <option value="beta_desc">Beta (High → Low)</option>
+                  <option value="beta_asc">Beta (Low → High)</option>
+                  <option value="quantity_desc">Units (High → Low)</option>
+                  <option value="realized_pnl_desc">Realized P&amp;L (High → Low)</option>
+                </select>
+              </label>
+              <button id="addLotButton" class="button button-secondary">+ Add stock / average</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="holdings-table">
+              <thead>
+                <tr>
+                  <th class="sortable" data-sort-col="name">Stock <span class="sort-arrow" data-col="name">⇅</span></th>
+                  <th class="number sortable" data-sort-col="quantity">Units <span class="sort-arrow" data-col="quantity">⇅</span></th>
+                  <th class="number sortable" data-sort-col="weight">Weight <span class="sort-arrow" data-col="weight">▼</span></th>
+                  <th class="number sortable" data-sort-col="market_value">Market value <span class="sort-arrow" data-col="market_value">⇅</span></th>
+                  <th class="number sortable" data-sort-col="unrealized_pnl">Unrealized P&amp;L <span class="sort-arrow" data-col="unrealized_pnl">⇅</span></th>
+                  <th class="number sortable" data-sort-col="realized_pnl">Realized P&amp;L <span class="sort-arrow" data-col="realized_pnl">⇅</span></th>
+                  <th class="number sortable" data-sort-col="annualized_return">Ann. return <span class="sort-arrow" data-col="annualized_return">⇅</span></th>
+                  <th class="number sortable" data-sort-col="beta">Beta <span class="sort-arrow" data-col="beta">⇅</span></th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="holdingsTable"></tbody>
+            </table>
+          </div>
         </section>
-        <section class="panel">
-          <div class="panel-header"><div><span class="eyebrow">Sale events</span><h2>Realized ledger</h2></div><span id="saleCount" class="pill">0 sales</span></div>
-          <div id="salesTable" class="lot-list"></div>
-        </section>
-      </div>
 
-      <section class="panel">
+        <section class="panel" id="stockAnalysisPanel">
+          <div class="panel-header">
+            <div><span class="eyebrow">Individual stock analysis</span><h2 id="stockAnalysisTitle">Select a stock</h2></div>
+            <div id="stockSelector" class="stock-selector" role="tablist"></div>
+          </div>
+          <div id="stockAnalysisSummary" class="stock-summary"></div>
+          <div id="stockMetricLedger" class="metric-ledger stock-metrics"></div>
+        </section>
+
+        <section class="panel realized-panel">
+          <div class="panel-header">
+            <div><span class="eyebrow">Closed units / FIFO</span><h2>Realized P&amp;L</h2></div>
+            <div class="period-controls">
+              <select id="realizedPeriod" aria-label="Realized profit period">
+                <option value="all">All time</option>
+                <option value="quarter">Current quarter</option>
+                <option value="fiscal_year">Current FY</option>
+                <option value="custom">Custom dates</option>
+              </select>
+              <div id="customPeriod" class="custom-period hidden">
+                <input id="realizedStart" placeholder="DD/MM/YYYY" inputmode="numeric" aria-label="Realized period start">
+                <span>to</span>
+                <input id="realizedEnd" placeholder="DD/MM/YYYY" inputmode="numeric" aria-label="Realized period end">
+                <button id="applyRealizedPeriod" class="button button-secondary" type="button">Apply</button>
+              </div>
+            </div>
+          </div>
+          <div id="realizedSummary" class="realized-summary"></div>
+        </section>
+
+        <div class="two-column lower-grid">
+          <section class="panel">
+            <div class="panel-header"><div><span class="eyebrow">Capital entries</span><h2>Dated lots</h2></div><span id="lotCount" class="pill">0 lots</span></div>
+            <div id="lotsTable" class="lot-list"></div>
+          </section>
+          <section class="panel">
+            <div class="panel-header"><div><span class="eyebrow">Sale events</span><h2>Realized ledger</h2></div><span id="saleCount" class="pill">0 sales</span></div>
+            <div id="salesTable" class="lot-list"></div>
+          </section>
+        </div>
+
+        <section class="panel">
           <div class="panel-header"><div><span class="eyebrow">Traceability</span><h2>Market-data provenance</h2></div></div>
           <div id="provenanceList" class="provenance-list"></div>
           <div id="warningList" class="warning-list"></div>
-      </section>
+        </section>
+      </div>
+
+      <!-- Consolidated / Inter-Portfolio View Container -->
+      <div id="consolidatedView" class="consolidated-section hidden">
+        <section id="consolidatedSummaryCards" class="summary-grid" aria-label="Consolidated net worth summary"></section>
+
+        <section class="panel">
+          <div class="panel-header">
+            <div><span class="eyebrow">Actionable intelligence</span><h2>Inter-portfolio insights</h2></div>
+            <span class="pill pill-green">Strategic takeaways</span>
+          </div>
+          <div id="consolidatedInsightsList" class="insights-grid"></div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-header">
+            <div><span class="eyebrow">Side-by-side comparison</span><h2>Portfolios scorecard</h2></div>
+          </div>
+          <div class="table-wrap">
+            <table class="scorecard-table">
+              <thead>
+                <tr>
+                  <th>Portfolio</th>
+                  <th>Group</th>
+                  <th class="number">Market value</th>
+                  <th class="number">Share</th>
+                  <th class="number">Unrealized P&amp;L</th>
+                  <th class="number">Realized P&amp;L</th>
+                  <th class="number">Ann. return</th>
+                  <th class="number">Sharpe</th>
+                  <th class="number">Beta</th>
+                  <th class="number">Max drawdown</th>
+                  <th>Top holding</th>
+                </tr>
+              </thead>
+              <tbody id="consolidatedPortfoliosTable"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <div class="two-column">
+          <section class="panel">
+            <div class="panel-header">
+              <div><span class="eyebrow">Capital allocation</span><h2>Wealth by group</h2></div>
+            </div>
+            <div id="consolidatedGroupsList" class="group-list"></div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-header">
+              <div><span class="eyebrow">Concentration risk</span><h2>Overlapping stocks across portfolios</h2></div>
+            </div>
+            <div id="consolidatedOverlapsList" class="overlaps-list"></div>
+          </section>
+        </div>
+      </div>
     </main>
   </div>
 
@@ -132,9 +257,13 @@
     <form id="portfolioForm" method="dialog">
       <div class="dialog-header"><div><span class="eyebrow">Portfolio record</span><h2 id="portfolioDialogTitle">New portfolio</h2></div><button type="button" class="icon-button close-dialog" aria-label="Close">×</button></div>
       <input type="hidden" id="portfolioId">
-      <label>Name<input id="portfolioName" required maxlength="100"></label>
-      <div class="form-row"><label>Benchmark<input id="portfolioBenchmark" required value="^NSEI"></label><label>Currency<input id="portfolioCurrency" required value="INR" maxlength="3"></label></div>
-      <label>Description<textarea id="portfolioDescription" rows="3" maxlength="500"></textarea></label>
+      <label>Name<input id="portfolioName" required maxlength="100" placeholder="e.g. Long-term Core or Groww"></label>
+      <div class="form-row">
+        <label>Group / Category<input id="portfolioGroup" maxlength="50" placeholder="e.g. Personal, Retirement, Tactical" value="Personal"></label>
+        <label>Currency<input id="portfolioCurrency" required value="INR" maxlength="3"></label>
+      </div>
+      <label>Benchmark<input id="portfolioBenchmark" required value="^NSEI" placeholder="^NSEI"></label>
+      <label>Description<textarea id="portfolioDescription" rows="2" maxlength="500"></textarea></label>
       <div class="dialog-actions"><button type="button" id="deletePortfolioButton" class="button button-danger hidden">Delete portfolio</button><span class="spacer"></span><button type="button" class="button button-secondary close-dialog">Cancel</button><button type="submit" class="button button-primary">Save</button></div>
     </form>
   </dialog>
@@ -143,10 +272,13 @@
     <form id="lotForm" method="dialog">
       <div class="dialog-header"><div><span class="eyebrow">Buy / average entry</span><h2 id="lotDialogTitle">Add stock entry</h2></div><button type="button" class="icon-button close-dialog" aria-label="Close">×</button></div>
       <input type="hidden" id="lotId">
-      <div class="form-row"><label>Stock / ETF name<input id="lotAssetName" maxlength="120" placeholder="Motilal Oswal Nifty Realty ETF"></label><label>Yahoo symbol<input id="lotSymbol" required placeholder="MOREALTY.NS"></label></div>
+      <div class="form-row">
+        <label>Stock / Company name<input id="lotAssetName" maxlength="120" placeholder="e.g. Reliance Industries, HDFC Bank"></label>
+        <label>Yahoo ticker (backend lookup)<input id="lotSymbol" required placeholder="e.g. RELIANCE.NS, HDFCBANK.NS"></label>
+      </div>
       <label>Buy date<div class="date-entry"><input id="lotDateText" required placeholder="DD/MM/YYYY" inputmode="numeric"><input id="lotDatePicker" type="date" aria-label="Choose buy date"></div></label>
       <div class="form-row"><label>Quantity<input id="lotQuantity" type="number" min="0.00000001" step="any" required></label><label>Entry price<input id="lotPrice" type="number" min="0.00000001" step="any" required></label></div>
-      <label>Why I bought / notes<textarea id="lotNote" rows="4" maxlength="2000" placeholder="Thesis, setup, risks, expected role in the portfolio…"></textarea></label>
+      <label>Why I bought / notes<textarea id="lotNote" rows="3" maxlength="2000" placeholder="Thesis, setup, risks, expected role in the portfolio…"></textarea></label>
       <label>Fees<input id="lotFees" type="number" min="0" step="any" value="0" required></label>
       <div class="dialog-actions"><button type="button" id="deleteLotButton" class="button button-danger hidden">Delete entry</button><span class="spacer"></span><button type="button" class="button button-secondary close-dialog">Cancel</button><button type="submit" class="button button-primary">Save entry</button></div>
     </form>
@@ -156,7 +288,8 @@
     <form id="saleForm" method="dialog">
       <div class="dialog-header"><div><span class="eyebrow">Partial or full exit</span><h2 id="saleDialogTitle">Record sale</h2></div><button type="button" class="icon-button close-dialog" aria-label="Close">×</button></div>
       <input type="hidden" id="saleId">
-      <label>Yahoo symbol<input id="saleSymbol" required readonly></label>
+      <input type="hidden" id="saleSymbol">
+      <label>Stock<input id="saleStockName" required readonly class="readonly-input"></label>
       <div class="form-row"><label>Sale date<div class="date-entry"><input id="saleDateText" required placeholder="DD/MM/YYYY" inputmode="numeric"><input id="saleDatePicker" type="date" aria-label="Choose sale date"></div></label><label>Local time<input id="saleTime" type="time" step="60" required></label></div>
       <div class="form-row"><label>Units sold<input id="saleQuantity" type="number" min="0.00000001" step="any" required></label><label>Sale price<input id="salePrice" type="number" min="0.00000001" step="any" required></label></div>
       <label>Sale note<textarea id="saleNote" rows="3" maxlength="2000" placeholder="Reason for exit, what changed, lesson…"></textarea></label>
@@ -165,7 +298,33 @@
     </form>
   </dialog>
 
+  <!-- Metric Explainer Modal / Popover -->
+  <dialog id="metricExplainerDialog">
+    <div class="dialog-header">
+      <div>
+        <span class="eyebrow" id="explainerCategory">Metric guide</span>
+        <h2 id="explainerTitle">Metric explanation</h2>
+      </div>
+      <button type="button" class="icon-button close-dialog" aria-label="Close">×</button>
+    </div>
+    <div class="explainer-body">
+      <div class="explainer-section">
+        <strong>What this means:</strong>
+        <p id="explainerHint"></p>
+      </div>
+      <div class="explainer-section">
+        <strong>How to interpret the number:</strong>
+        <p id="explainerInterpretation"></p>
+      </div>
+      <div class="explainer-meta" id="explainerMeta"></div>
+    </div>
+    <div class="dialog-actions">
+      <span class="spacer"></span>
+      <button type="button" class="button button-primary close-dialog">Got it</button>
+    </div>
+  </dialog>
+
   <div id="toast" class="toast" role="alert"></div>
-  <script src="/static/app.js" defer></script>
+  <script src="./static/app.js" defer></script>
 </body>
 </html>

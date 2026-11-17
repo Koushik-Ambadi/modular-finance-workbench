@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
@@ -13,7 +14,11 @@ from uuid import uuid4
 
 import pandas as pd
 
+from .analytics.names import resolve_asset_name
 from .domain import (
+    Feedback,
+    FeedbackCreate,
+    FeedbackUpdate,
     Lot,
     LotCreate,
     LotUpdate,
@@ -45,6 +50,7 @@ class Database:
                     benchmark_symbol TEXT NOT NULL,
                     currency TEXT NOT NULL CHECK(length(currency) = 3),
                     description TEXT NOT NULL DEFAULT '',
+                    group_name TEXT NOT NULL DEFAULT 'Main',
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );
@@ -105,6 +111,21 @@ class Database:
                 connection.execute(
                     "ALTER TABLE lots ADD COLUMN asset_name TEXT NOT NULL DEFAULT ''"
                 )
+            portfolio_columns = {
+                str(row["name"]) for row in connection.execute("PRAGMA table_info(portfolios)")
+            }
+            if "group_name" not in portfolio_columns:
+                connection.execute(
+                    "ALTER TABLE portfolios ADD COLUMN group_name TEXT NOT NULL DEFAULT 'Main'"
+                )
+            empty_lots = connection.execute(
+                "SELECT id, symbol FROM lots WHERE asset_name IS NULL OR asset_name = ''"
+            ).fetchall()
+            for row in empty_lots:
+                connection.execute(
+                    "UPDATE lots SET asset_name = ? WHERE id = ?",
+                    (resolve_asset_name(row["symbol"]), row["id"]),
+                )
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
@@ -124,7 +145,9 @@ class Database:
 
 
 def _portfolio_from_row(row: sqlite3.Row) -> Portfolio:
-    return Portfolio(**dict(row))
+    values = dict(row)
+    values.setdefault("group_name", "Main")
+    return Portfolio(**values)
 
 
 def _lot_from_row(row: sqlite3.Row) -> Lot:
@@ -167,14 +190,15 @@ class PortfolioRepository:
         with self.database.connect() as connection:
             connection.execute(
                 """INSERT INTO portfolios
-                (id, name, benchmark_symbol, currency, description, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (id, name, benchmark_symbol, currency, description, group_name, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     portfolio_id,
                     payload.name,
                     payload.benchmark_symbol,
                     payload.currency,
                     payload.description,
+                    payload.group_name or "Main",
                     now,
                     now,
                 ),
@@ -187,12 +211,13 @@ class PortfolioRepository:
         with self.database.connect() as connection:
             cursor = connection.execute(
                 """UPDATE portfolios SET name = ?, benchmark_symbol = ?, currency = ?,
-                description = ?, updated_at = ? WHERE id = ?""",
+                description = ?, group_name = ?, updated_at = ? WHERE id = ?""",
                 (
                     payload.name,
                     payload.benchmark_symbol,
                     payload.currency,
                     payload.description,
+                    payload.group_name or "Main",
                     _utc_now(),
                     portfolio_id,
                 ),
@@ -225,6 +250,7 @@ class LotRepository:
     def create(self, portfolio_id: str, payload: LotCreate) -> Lot:
         lot_id = str(uuid4())
         now = _utc_now()
+        asset_name = resolve_asset_name(payload.symbol, payload.asset_name)
         with self.database.connect() as connection:
             connection.execute(
                 """INSERT INTO lots
@@ -235,7 +261,7 @@ class LotRepository:
                     lot_id,
                     portfolio_id,
                     payload.symbol,
-                    payload.asset_name,
+                    asset_name,
                     payload.entry_date.isoformat(),
                     str(payload.quantity),
                     str(payload.entry_price),
@@ -442,6 +468,7 @@ def seed_dummy_portfolio(portfolios: PortfolioRepository, lots: LotRepository) -
             benchmark_symbol="^NSEI",
             currency="INR",
             description="Editable dummy portfolio with multiple dated entry lots.",
+            group_name="Demo",
         )
     )
     seeds: Iterable[LotCreate] = (

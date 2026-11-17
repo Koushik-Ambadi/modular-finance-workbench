@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 
 from .facts import ReturnFacts
+from .glossary import get_metric_hint
 
 MetricCategory = Literal["fact", "derived"]
 
@@ -29,6 +30,9 @@ class MetricValue:
     method: str
     observations: int
     warning: str | None = None
+    plain_title: str | None = None
+    plain_hint: str | None = None
+    interpretation: str | None = None
 
     def to_dict(self) -> dict[str, object]:
         return asdict(self)
@@ -49,8 +53,19 @@ def _metric(
         warning = warning or "Result was non-finite."
     if value is None and warning is None:
         warning = "Insufficient or degenerate observations."
+    hint_info = get_metric_hint(metric_id)
     return MetricValue(
-        metric_id, label, category, value, unit, f"{metric_id}@1.0.0", observations, warning
+        metric_id,
+        label,
+        category,
+        value,
+        unit,
+        f"{metric_id}@1.0.0",
+        observations,
+        warning,
+        hint_info.get("title"),
+        hint_info.get("hint"),
+        hint_info.get("interpretation"),
     )
 
 
@@ -226,6 +241,9 @@ def metric_catalog() -> list[dict[str, object]]:
             "category": item.category,
             "unit": item.unit,
             "method": item.method,
+            "plain_title": item.plain_title,
+            "plain_hint": item.plain_hint,
+            "interpretation": item.interpretation,
             "methodology_url": "/methodology",
         }
         for item in [*point_returns(empty), *metric_snapshot(empty)]

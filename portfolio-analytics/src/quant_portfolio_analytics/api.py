@@ -63,6 +63,7 @@ def create_app(
     )
     application.state.service = service
     application.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+    application.mount("/finance/static", StaticFiles(directory=STATIC_DIR), name="finance_static")
 
     @application.get("/", include_in_schema=False)
     def dashboard() -> FileResponse:
@@ -256,6 +257,20 @@ def create_app(
             realized_period,
             realized_start,
             realized_end,
+        )
+
+    @application.get("/api/consolidated-analytics")
+    def consolidated_analytics(
+        lookback_years: int = Query(default=5, ge=1, le=20),
+        risk_free_rate: float = Query(default=0.06, ge=-0.25, le=1.0),
+        confidence_level: float = Query(default=0.95, gt=0.5, lt=1.0),
+        force_refresh: bool = False,
+    ) -> dict[str, object]:
+        return service.inter_portfolio_analysis(
+            lookback_years=lookback_years,
+            risk_free_rate=risk_free_rate,
+            confidence_level=confidence_level,
+            force_refresh=force_refresh,
         )
 
     return application

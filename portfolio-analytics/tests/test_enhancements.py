@@ -1,0 +1,198 @@
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pandas as pd
+from fastapi.testclient import TestClient
+
+from quant_portfolio_analytics.analytics.names import resolve_asset_name
+from quant_portfolio_analytics.api import create_app
+from quant_portfolio_analytics.config import Settings
+from quant_portfolio_analytics.domain import LotCreate, PortfolioCreate
+
+
+class SyntheticMultiProvider:
+    source_id = "synthetic-multi-provider-v1"
+
+    def __init__(self) -> None:
+        self.dates = pd.bdate_range("2024-01-01", "2024-06-01")
+
+    def download(self, symbol: str, start: date, end: date) -> pd.DataFrame:
+        idx = self.dates
+        if symbol == "^NSEI":
+            base = 20000.0
+            step = 10.0
+        elif symbol == "GOLDBEES.NS":
+            base = 50.0
+            step = 0.05
+        elif symbol == "RELIANCE.NS":
+            base = 2500.0
+            step = 5.0
+        elif symbol == "ICICIBANK.NS":
+            base = 1000.0
+            step = 2.0
+        elif symbol == "SUNPHARMA.NS":
+            base = 1400.0
+            step = 3.0
+        else:
+            base = 100.0
+            step = 0.2
+
+        close = pd.Series([base + i * step for i in range(len(idx))], index=idx)
+        return pd.DataFrame(
+            {
+                "open": close * 0.99,
+                "high": close * 1.01,
+                "low": close * 0.98,
+                "close": close,
+                "volume": 100000.0,
+            },
+            index=idx,
+        )
+
+
+def test_asset_name_resolution() -> None:
+    assert resolve_asset_name("RELIANCE.NS") == "Reliance Industries"
+    assert resolve_asset_name("0P0001J6FU.BO") == "Bandhan Small Cap Fund"
+    assert resolve_asset_name("GOLDBEES.NS") == "Nippon India Gold ETF"
+    assert resolve_asset_name("CUSTOM_TICKER.NS", "Custom Name") == "Custom Name"
+    assert resolve_asset_name("UNKNOWN_STOCK.NS") == "UNKNOWN_STOCK"
+
+
+def test_metric_catalog_hints_and_interpretation(tmp_path: Path) -> None:
+    app = create_app(Settings(database_path=tmp_path / "hints.sqlite3"), SyntheticMultiProvider())
+    with TestClient(app) as client:
+        catalog = client.get("/api/metrics/catalog").json()
+        assert len(catalog) > 10
+        sortino = next(m for m in catalog if m["id"] == "sortino-ratio")
+        assert sortino["plain_hint"] is not None
+        assert "Sortino" in sortino["plain_title"] or "Risk" in sortino["plain_title"]
+        assert sortino["interpretation"] is not None
+
+
+def test_multi_benchmark_and_inter_portfolio_analysis(tmp_path: Path) -> None:
+    app = create_app(
+        Settings(database_path=tmp_path / "multi.sqlite3"),
+        SyntheticMultiProvider(),
+        seed_demo=False,
+    )
+    with TestClient(app) as client:
+        # Create Portfolio 1: Growth
+        p1 = client.post(
+            "/api/portfolios",
+            json={
+                "name": "Core Growth",
+                "group_name": "Personal",
+                "benchmark_symbol": "^NSEI",
+                "currency": "INR",
+                "description": "Core long-term growth portfolio",
+            },
+        ).json()
+
+        # Add RELIANCE and ICICIBANK to Portfolio 1
+        client.post(
+            f"/api/portfolios/{p1['id']}/lots",
+            json={
+                "symbol": "RELIANCE.NS",
+                "asset_name": "Reliance Industries",
+                "entry_date": "2024-01-15",
+                "quantity": "10",
+                "entry_price": "2500",
+                "fees": "10",
+            },
+        )
+        client.post(
+            f"/api/portfolios/{p1['id']}/lots",
+            json={
+                "symbol": "ICICIBANK.NS",
+                "asset_name": "ICICI Bank",
+                "entry_date": "2024-01-15",
+                "quantity": "20",
+                "entry_price": "1000",
+                "fees": "5",
+            },
+        )
+
+        # Create Portfolio 2: Tactical
+        p2 = client.post(
+            "/api/portfolios",
+            json={
+                "name": "Tactical Swing",
+                "group_name": "Personal",
+                "benchmark_symbol": "^NSEI",
+                "currency": "INR",
+                "description": "Tactical satellite",
+            },
+        ).json()
+
+        # Add RELIANCE (overlap!) and SUNPHARMA to Portfolio 2
+        client.post(
+            f"/api/portfolios/{p2['id']}/lots",
+            json={
+                "symbol": "RELIANCE.NS",
+                "asset_name": "Reliance Industries",
+                "entry_date": "2024-02-01",
+                "quantity": "5",
+                "entry_price": "2600",
+                "fees": "5",
+            },
+        )
+        client.post(
+            f"/api/portfolios/{p2['id']}/lots",
+            json={
+                "symbol": "SUNPHARMA.NS",
+                "asset_name": "Sun Pharma",
+                "entry_date": "2024-02-01",
+                "quantity": "15",
+                "entry_price": "1400",
+                "fees": "5",
+            },
+        )
+
+        # 1. Test Portfolio 1 analytics includes multi-benchmarks
+        ana1 = client.get(f"/api/portfolios/{p1['id']}/analytics").json()
+        assert "benchmark_comparison" in ana1
+        comp = ana1["benchmark_comparison"]
+        bench_ids = {b["id"] for b in comp["benchmarks"]}
+        assert {"equity", "gold", "fd"} <= bench_ids
+        assert len(comp["verdicts"]) > 0
+
+        # Check timeseries contains multi-benchmark lines
+        ts0 = ana1["timeseries"][0]
+        assert "portfolio_growth" in ts0
+        assert "benchmark_growth" in ts0
+        assert "gold_growth" in ts0
+        assert "fd_growth" in ts0
+
+        # Check position asset names are populated
+        for h in ana1["holdings"]:
+            assert h["asset_name"] != ""
+
+        # 2. Test Consolidated & Inter-Portfolio Analytics
+        cons = client.get("/api/consolidated-analytics").json()
+        assert cons["summary"]["portfolio_count"] == 2
+        assert cons["summary"]["active_portfolio_count"] == 2
+        assert cons["summary"]["total_market_value"] > 0
+        assert cons["summary"]["total_cost_basis"] > 0
+
+        # Verify overlaps: RELIANCE.NS is held in both portfolios!
+        overlaps = cons["overlaps"]
+        assert len(overlaps) == 1
+        assert overlaps[0]["symbol"] == "RELIANCE.NS"
+        assert overlaps[0]["total_quantity"] == 15.0
+        assert len(overlaps[0]["occurrences"]) == 2
+
+        # Verify scorecards
+        assert len(cons["portfolios"]) == 2
+        p_names = {p["name"] for p in cons["portfolios"]}
+        assert p_names == {"Core Growth", "Tactical Swing"}
+
+        # Verify groups
+        assert len(cons["groups"]) == 1
+        assert cons["groups"][0]["group_name"] == "Personal"
+
+        # Verify insights
+        assert len(cons["insights"]) >= 3
+        tags = {i["tag"] for i in cons["insights"]}
+        assert "Top Performer" in tags
+        assert "Duplicate Exposure" in tags

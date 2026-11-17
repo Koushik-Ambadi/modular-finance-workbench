@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, timedelta
-from typing import Literal
+from typing import Any, Literal
 
 from .analytics import AnalyticsEngine
 from .analytics.accounting import build_fifo_ledger
+from .analytics.names import resolve_asset_name
 from .config import Settings
 from .domain import Lot, LotUpdate, PortfolioDetail, Sale, SaleCreate, SaleUpdate
 from .market_data import CachedMarketDataService, MarketDataError, MarketDataProvider
@@ -160,7 +161,8 @@ class PortfolioAnalyticsService:
         earliest_entry = min(lot.entry_date for lot in detail.lots)
         start = min(lookback_start, earliest_entry)
         holding_symbols = {lot.symbol for lot in detail.lots}
-        symbols = sorted(holding_symbols | {detail.benchmark_symbol})
+        gold_symbol = "GOLDBEES.NS"
+        symbols = sorted(holding_symbols | {detail.benchmark_symbol, gold_symbol})
         loaded_results = {}
         data_errors: dict[str, str] = {}
         with ThreadPoolExecutor(max_workers=min(4, len(symbols))) as executor:
@@ -204,3 +206,243 @@ class PortfolioAnalyticsService:
             realized_period_end=period_end,
             realized_period_label=period_label,
         )
+
+    def inter_portfolio_analysis(
+        self,
+        *,
+        lookback_years: int | None = None,
+        risk_free_rate: float | None = None,
+        confidence_level: float | None = None,
+        force_refresh: bool = False,
+    ) -> dict[str, Any]:
+        portfolios = self.portfolios.list()
+        if not portfolios:
+            return {
+                "portfolios": [],
+                "groups": [],
+                "summary": {},
+                "overlaps": [],
+                "insights": ["No portfolios created yet."],
+            }
+
+        analyzed: list[dict[str, Any]] = []
+        errors: dict[str, str] = {}
+
+        for p in portfolios:
+            try:
+                data = self.analyze(
+                    p.id,
+                    lookback_years=lookback_years,
+                    risk_free_rate=risk_free_rate,
+                    confidence_level=confidence_level,
+                    force_refresh=force_refresh,
+                )
+                analyzed.append(data)
+            except Exception as exc:
+                errors[p.id] = str(exc)
+
+        successful = [item for item in analyzed if item.get("summary")]
+        total_market_value = sum(float(item["summary"]["current_value"]) for item in successful)
+        total_cost_basis = sum(float(item["summary"]["total_cost_basis"]) for item in successful)
+        total_unrealized_pnl = total_market_value - total_cost_basis
+        total_unrealized_pnl_ratio = (
+            total_unrealized_pnl / total_cost_basis if total_cost_basis else None
+        )
+        total_realized_pnl = sum(float(item["summary"]["realized_pnl"]) for item in successful)
+
+        portfolio_scorecards: list[dict[str, Any]] = []
+        symbol_occurrences: dict[str, list[dict[str, Any]]] = {}
+
+        for item in successful:
+            p_obj = item["portfolio"]
+            p_summary = item["summary"]
+            p_metrics = item["portfolio_metrics"]
+            m_dict = {m["id"]: m["value"] for m in p_metrics if "id" in m and "value" in m}
+
+            val = float(p_summary["current_value"])
+            share = val / total_market_value if total_market_value else 0.0
+
+            holdings = item.get("holdings", [])
+            top_holding = max(holdings, key=lambda h: float(h.get("weight") or 0.0), default=None)
+
+            scorecard = {
+                "id": p_obj["id"],
+                "name": p_obj["name"],
+                "group_name": p_obj.get("group_name", "Main") or "Main",
+                "currency": p_obj["currency"],
+                "market_value": val,
+                "cost_basis": float(p_summary["total_cost_basis"]),
+                "unrealized_pnl": float(p_summary["unrealized_pnl"]),
+                "unrealized_pnl_ratio": p_summary["unrealized_pnl_ratio"],
+                "realized_pnl": float(p_summary["realized_pnl"]),
+                "share_of_wealth": share,
+                "annualized_return": m_dict.get("annualized-return"),
+                "annualized_volatility": m_dict.get("annualized-volatility"),
+                "maximum_drawdown": m_dict.get("maximum-drawdown"),
+                "sharpe_ratio": m_dict.get("sharpe-ratio"),
+                "sortino_ratio": m_dict.get("sortino-ratio"),
+                "beta": m_dict.get("beta"),
+                "holdings_count": len(holdings),
+                "top_holding_name": top_holding.get("asset_name") or top_holding.get("symbol") if top_holding else "None",
+                "top_holding_weight": top_holding.get("weight") if top_holding else 0.0,
+            }
+            portfolio_scorecards.append(scorecard)
+
+            for h in holdings:
+                sym = h["symbol"]
+                qty = float(h.get("quantity") or 0.0)
+                if qty > 1e-9:
+                    symbol_occurrences.setdefault(sym, []).append({
+                        "portfolio_id": p_obj["id"],
+                        "portfolio_name": p_obj["name"],
+                        "group_name": p_obj.get("group_name", "Main") or "Main",
+                        "quantity": qty,
+                        "market_value": float(h.get("market_value") or 0.0),
+                        "weight": float(h.get("weight") or 0.0),
+                        "asset_name": h.get("asset_name") or resolve_asset_name(sym),
+                    })
+
+        # Group allocation breakdown
+        groups_map: dict[str, dict[str, Any]] = {}
+        for card in portfolio_scorecards:
+            grp = card["group_name"]
+            if grp not in groups_map:
+                groups_map[grp] = {
+                    "group_name": grp,
+                    "market_value": 0.0,
+                    "portfolios": [],
+                    "share_of_wealth": 0.0,
+                }
+            groups_map[grp]["market_value"] += card["market_value"]
+            groups_map[grp]["portfolios"].append(card["name"])
+
+        for g in groups_map.values():
+            g["share_of_wealth"] = (
+                g["market_value"] / total_market_value if total_market_value else 0.0
+            )
+
+        # Cross-portfolio overlapping holdings
+        overlaps: list[dict[str, Any]] = []
+        for sym, occurrences in symbol_occurrences.items():
+            if len(occurrences) > 1:
+                tot_qty = sum(item["quantity"] for item in occurrences)
+                tot_val = sum(item["market_value"] for item in occurrences)
+                overlaps.append({
+                    "symbol": sym,
+                    "asset_name": occurrences[0]["asset_name"],
+                    "total_quantity": tot_qty,
+                    "total_market_value": tot_val,
+                    "aggregate_share": tot_val / total_market_value if total_market_value else 0.0,
+                    "occurrences": occurrences,
+                })
+        overlaps.sort(key=lambda o: o["total_market_value"], reverse=True)
+
+        # Generate intelligent plain-English insights
+        insights: list[dict[str, Any]] = []
+
+        if portfolio_scorecards:
+            # 1. Best performing portfolio
+            valid_returns = [c for c in portfolio_scorecards if c["annualized_return"] is not None]
+            if valid_returns:
+                best_ret = max(valid_returns, key=lambda c: c["annualized_return"])
+                insights.append({
+                    "tag": "Top Performer",
+                    "badge": "success",
+                    "icon": "🏆",
+                    "title": f"'{best_ret['name']}' is leading total performance",
+                    "text": (
+                        f"Delivering an annualized return of {best_ret['annualized_return']:+.1%} "
+                        f"with a Sortino ratio of {best_ret['sortino_ratio'] or 0:.2f}. "
+                        f"It currently accounts for {best_ret['share_of_wealth']:.1%} of your overall wealth."
+                    ),
+                })
+
+            # 2. Defensive anchor
+            valid_betas = [c for c in portfolio_scorecards if c["beta"] is not None]
+            if valid_betas:
+                defensive = min(valid_betas, key=lambda c: c["beta"])
+                insights.append({
+                    "tag": "Defensive Cushion",
+                    "badge": "neutral",
+                    "icon": "🛡️",
+                    "title": f"'{defensive['name']}' provides portfolio stability",
+                    "text": (
+                        f"With a market beta of {defensive['beta']:.2f} and maximum historical drawdown of "
+                        f"{defensive['maximum_drawdown'] or 0:.1%}, this portfolio helps insulate your assets during market pullbacks."
+                    ),
+                })
+
+            # 3. Capital allocation & dominant portfolio
+            dominant = max(portfolio_scorecards, key=lambda c: c["share_of_wealth"])
+            if dominant["share_of_wealth"] > 0.6 and len(portfolio_scorecards) > 1:
+                insights.append({
+                    "tag": "Capital Concentration",
+                    "badge": "warning",
+                    "icon": "⚖️",
+                    "title": f"Heavy concentration in '{dominant['name']}'",
+                    "text": (
+                        f"{dominant['share_of_wealth']:.1%} of your total wealth is held in '{dominant['name']}'. "
+                        f"Be aware that your aggregate net worth is largely driven by this portfolio's trajectory."
+                    ),
+                })
+            elif len(portfolio_scorecards) > 1:
+                insights.append({
+                    "tag": "Balanced Allocation",
+                    "badge": "neutral",
+                    "icon": "⚖️",
+                    "title": "Healthy capital diversification across portfolios",
+                    "text": (
+                        f"Your wealth is divided across {len(portfolio_scorecards)} portfolios across "
+                        f"{len(groups_map)} group(s). No single portfolio exceeds 60% concentration."
+                    ),
+                })
+
+            # 4. Overlap insight
+            if overlaps:
+                top_overlap = overlaps[0]
+                names = ", ".join(o["asset_name"] for o in overlaps[:3])
+                insights.append({
+                    "tag": "Duplicate Exposure",
+                    "badge": "warning",
+                    "icon": "🔍",
+                    "title": f"{len(overlaps)} asset(s) held across multiple portfolios",
+                    "text": (
+                        f"You hold overlapping positions in {names}. "
+                        f"Your largest common asset '{top_overlap['asset_name']}' represents "
+                        f"{top_overlap['aggregate_share']:.1%} of your total net worth across {len(top_overlap['occurrences'])} portfolios."
+                    ),
+                })
+            else:
+                insights.append({
+                    "tag": "No Overlaps",
+                    "badge": "success",
+                    "icon": "✨",
+                    "title": "Clean separation of holdings",
+                    "text": "None of your stocks are duplicated across portfolios. Each portfolio holds distinct assets.",
+                })
+
+            # 5. Booked profit summary
+            if total_realized_pnl > 0:
+                insights.append({
+                    "tag": "Booked Wealth",
+                    "badge": "success",
+                    "icon": "💰",
+                    "title": "Total realized gains across all accounts",
+                    "text": f"You have booked a total of {total_realized_pnl:,.2f} in realized profits from exits across your portfolios.",
+                })
+
+        return {
+            "summary": {
+                "total_market_value": total_market_value,
+                "total_cost_basis": total_cost_basis,
+                "total_unrealized_pnl": total_unrealized_pnl,
+                "total_unrealized_pnl_ratio": total_unrealized_pnl_ratio,
+                "total_realized_pnl": total_realized_pnl,
+                "portfolio_count": len(portfolios),
+                "active_portfolio_count": len(successful),
+            },
+            "portfolios": portfolio_scorecards,
+            "groups": list(groups_map.values()),
+            "overlaps": overlaps,
+            "insights": insights,
+        }

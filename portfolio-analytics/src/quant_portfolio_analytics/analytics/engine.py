@@ -15,6 +15,7 @@ from .accounting import FifoLedger, RealizedSale, build_fifo_ledger
 from .facts import ReturnFacts
 from .heuristics import investigation_flags
 from .metrics import metric_snapshot, point_returns
+from .names import resolve_asset_name
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,7 +111,9 @@ def _position_facts(
             item.realized_pnl for item in ledger.realized_sales if item.symbol == symbol
         )
         realized_count = sum(1 for item in ledger.realized_sales if item.symbol == symbol)
-        asset_name = next((lot.asset_name for lot in reversed(symbol_lots) if lot.asset_name), "")
+        asset_name = resolve_asset_name(
+            symbol, next((lot.asset_name for lot in reversed(symbol_lots) if lot.asset_name), "")
+        )
         row: dict[str, Any] = {
             "symbol": symbol,
             "asset_name": asset_name,
@@ -167,6 +170,7 @@ def _serialize_realized_sale(item: RealizedSale) -> dict[str, object]:
     return {
         "id": item.id,
         "symbol": item.symbol,
+        "asset_name": resolve_asset_name(item.symbol),
         "sold_at": item.sold_at.isoformat(),
         "quantity": item.quantity,
         "sale_price": item.sale_price,
@@ -242,15 +246,24 @@ class AnalyticsEngine:
         realized_period_label: str = "All time",
     ) -> dict[str, Any]:
         errors = data_errors or {}
+        holding_symbols = {lot.symbol for lot in lots}
         benchmark_result = market_data.get(portfolio.benchmark_symbol)
         benchmark_returns: pd.Series | None = None
         if benchmark_result is not None:
             benchmark_close = _close_series(benchmark_result)
             benchmark_returns = benchmark_close.pct_change(fill_method=None).dropna()
+
+        gold_symbol = "GOLDBEES.NS"
+        gold_result = market_data.get(gold_symbol)
+        gold_returns: pd.Series | None = None
+        if gold_result is not None:
+            gold_close = _close_series(gold_result)
+            gold_returns = gold_close.pct_change(fill_method=None).dropna()
+
         prices = {
             symbol: _close_series(result)
             for symbol, result in market_data.items()
-            if symbol != portfolio.benchmark_symbol
+            if symbol in holding_symbols
         }
         valued_lots = [lot for lot in lots if lot.symbol in prices]
         valued_sales = [sale for sale in sales if sale.symbol in prices]
@@ -288,6 +301,7 @@ class AnalyticsEngine:
             [None if pd.isna(value) else float(value) for value in row]
             for row in correlation.to_numpy()
         ]
+        correlation_labels = [resolve_asset_name(col) for col in correlation.columns]
 
         if benchmark_returns is not None:
             aligned_benchmark = benchmark_returns.reindex(series.returns.index).dropna()
@@ -295,21 +309,161 @@ class AnalyticsEngine:
         else:
             aligned_benchmark = None
             portfolio_returns = series.returns
+
+        aligned_gold = (
+            gold_returns.reindex(portfolio_returns.index).dropna()
+            if gold_returns is not None
+            else None
+        )
+
         portfolio_growth = (1.0 + portfolio_returns).cumprod()
         benchmark_growth = (
-            (1.0 + aligned_benchmark).cumprod() if aligned_benchmark is not None else None
+            (1.0 + aligned_benchmark).cumprod()
+            if aligned_benchmark is not None and not aligned_benchmark.empty
+            else None
         )
+        gold_growth = (
+            (1.0 + aligned_gold).cumprod()
+            if aligned_gold is not None and not aligned_gold.empty
+            else None
+        )
+        fd_rate = 0.07
+        fd_daily_rate = (1.0 + fd_rate) ** (1.0 / self.periods_per_year) - 1.0
+        fd_growth = (1.0 + pd.Series(fd_daily_rate, index=portfolio_growth.index)).cumprod()
+
         chart = [
             {
                 "date": timestamp.date().isoformat(),
                 "portfolio_growth": float(portfolio_growth.loc[timestamp]),
                 "benchmark_growth": (
-                    float(benchmark_growth.loc[timestamp]) if benchmark_growth is not None else None
+                    float(benchmark_growth.loc[timestamp])
+                    if benchmark_growth is not None and timestamp in benchmark_growth.index
+                    else None
+                ),
+                "gold_growth": (
+                    float(gold_growth.loc[timestamp])
+                    if gold_growth is not None and timestamp in gold_growth.index
+                    else None
+                ),
+                "fd_growth": (
+                    float(fd_growth.loc[timestamp])
+                    if timestamp in fd_growth.index
+                    else None
                 ),
                 "portfolio_value": float(series.value.reindex([timestamp], method="ffill").iloc[0]),
             }
             for timestamp in portfolio_growth.index
         ]
+
+        benchmark_facts = (
+            self._facts(aligned_benchmark)
+            if aligned_benchmark is not None and not aligned_benchmark.empty
+            else None
+        )
+        gold_facts = (
+            self._facts(aligned_gold)
+            if aligned_gold is not None and not aligned_gold.empty
+            else None
+        )
+
+        port_ann_ret = portfolio_facts.annualized_return
+        port_tot_ret = float(portfolio_growth.iloc[-1] - 1.0) if not portfolio_growth.empty else 0.0
+
+        nifty_ann_ret = benchmark_facts.annualized_return if benchmark_facts else None
+        nifty_tot_ret = (
+            float(benchmark_growth.iloc[-1] - 1.0)
+            if benchmark_growth is not None and not benchmark_growth.empty
+            else None
+        )
+
+        gold_ann_ret = gold_facts.annualized_return if gold_facts else None
+        gold_tot_ret = (
+            float(gold_growth.iloc[-1] - 1.0)
+            if gold_growth is not None and not gold_growth.empty
+            else None
+        )
+
+        fd_tot_ret = float(fd_growth.iloc[-1] - 1.0) if not fd_growth.empty else 0.0
+
+        verdicts: list[str] = []
+        if port_ann_ret is not None:
+            diff_fd = port_ann_ret - fd_rate
+            if diff_fd > 0:
+                verdicts.append(f"Beating Bank Fixed Deposit by {diff_fd:+.1%} per year.")
+            else:
+                verdicts.append(f"Trailing Bank Fixed Deposit by {diff_fd:+.1%} per year.")
+
+            if nifty_ann_ret is not None:
+                diff_nifty = port_ann_ret - nifty_ann_ret
+                if diff_nifty > 0:
+                    verdicts.append(f"Outperforming Nifty 50 by {diff_nifty:+.1%} per year.")
+                else:
+                    verdicts.append(f"Trailing Nifty 50 by {diff_nifty:+.1%} per year.")
+
+            if gold_ann_ret is not None:
+                diff_gold = port_ann_ret - gold_ann_ret
+                if diff_gold > 0:
+                    verdicts.append(f"Outperforming Gold ETF by {diff_gold:+.1%} per year.")
+                else:
+                    verdicts.append(f"Trailing Gold ETF by {diff_gold:+.1%} per year.")
+
+        benchmark_comparison = {
+            "portfolio": {
+                "name": portfolio.name,
+                "total_return": port_tot_ret,
+                "annualized_return": port_ann_ret,
+                "volatility": portfolio_facts.annualized_volatility,
+                "max_drawdown": portfolio_facts.maximum_drawdown,
+            },
+            "benchmarks": [
+                {
+                    "id": "equity",
+                    "name": resolve_asset_name(portfolio.benchmark_symbol),
+                    "symbol": portfolio.benchmark_symbol,
+                    "available": benchmark_result is not None,
+                    "total_return": nifty_tot_ret,
+                    "annualized_return": nifty_ann_ret,
+                    "volatility": benchmark_facts.annualized_volatility if benchmark_facts else None,
+                    "max_drawdown": benchmark_facts.maximum_drawdown if benchmark_facts else None,
+                    "diff_annualized": (
+                        port_ann_ret - nifty_ann_ret
+                        if port_ann_ret is not None and nifty_ann_ret is not None
+                        else None
+                    ),
+                },
+                {
+                    "id": "gold",
+                    "name": "Gold (Nippon Gold ETF)",
+                    "symbol": gold_symbol,
+                    "available": gold_result is not None,
+                    "total_return": gold_tot_ret,
+                    "annualized_return": gold_ann_ret,
+                    "volatility": gold_facts.annualized_volatility if gold_facts else None,
+                    "max_drawdown": gold_facts.maximum_drawdown if gold_facts else None,
+                    "diff_annualized": (
+                        port_ann_ret - gold_ann_ret
+                        if port_ann_ret is not None and gold_ann_ret is not None
+                        else None
+                    ),
+                },
+                {
+                    "id": "fd",
+                    "name": "Bank Fixed Deposit (7.0% p.a.)",
+                    "symbol": "BANK_FD",
+                    "available": True,
+                    "total_return": fd_tot_ret,
+                    "annualized_return": fd_rate,
+                    "volatility": 0.0,
+                    "max_drawdown": 0.0,
+                    "diff_annualized": (
+                        port_ann_ret - fd_rate
+                        if port_ann_ret is not None
+                        else None
+                    ),
+                },
+            ],
+            "verdicts": verdicts,
+        }
 
         source_rows = [
             {
@@ -398,9 +552,11 @@ class AnalyticsEngine:
                 "selected": selected_realized,
             },
             "correlation": {
-                "labels": list(correlation.columns),
+                "labels": correlation_labels,
+                "symbols": list(correlation.columns),
                 "matrix": correlation_matrix,
             },
+            "benchmark_comparison": benchmark_comparison,
             "timeseries": chart,
             "heuristics": investigation_flags(
                 portfolio_metrics,

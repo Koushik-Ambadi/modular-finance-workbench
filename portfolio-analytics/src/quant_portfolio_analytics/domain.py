@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -27,6 +28,7 @@ class PortfolioCreate(ContractModel):
     benchmark_symbol: str = "^NSEI"
     currency: str = Field(default="INR", min_length=3, max_length=3)
     description: str = Field(default="", max_length=500)
+    group_name: str = Field(default="Main", max_length=50)
 
     @field_validator("benchmark_symbol")
     @classmethod
@@ -113,3 +115,37 @@ class Sale(SaleCreate):
 class PortfolioDetail(Portfolio):
     lots: list[Lot]
     sales: list[Sale]
+
+
+FeedbackCategory = Literal["bug", "feature", "strategy", "idea", "plan", "other"]
+FeedbackPriority = Literal["low", "medium", "high", "critical"]
+FeedbackStatus = Literal["open", "triaged", "in_progress", "resolved", "deferred"]
+
+
+class FeedbackCreate(ContractModel):
+    category: FeedbackCategory
+    title: str = Field(min_length=1, max_length=200)
+    description: str = Field(min_length=1, max_length=5000)
+    source: str = Field(default="user_interaction", max_length=100)
+    endpoint: str = Field(default="", max_length=200)
+    priority: FeedbackPriority = "medium"
+    tags: str = Field(default="", max_length=300)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class FeedbackUpdate(ContractModel):
+    status: FeedbackStatus | None = None
+    priority: FeedbackPriority | None = None
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, min_length=1, max_length=5000)
+    tags: str | None = Field(default=None, max_length=300)
+    resolution_note: str | None = Field(default=None, max_length=2000)
+    metadata: dict[str, Any] | None = None
+
+
+class Feedback(FeedbackCreate):
+    id: str
+    status: FeedbackStatus = "open"
+    resolution_note: str = ""
+    created_at: datetime
+    updated_at: datetime
