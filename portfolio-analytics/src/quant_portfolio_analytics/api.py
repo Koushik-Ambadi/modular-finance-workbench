@@ -17,6 +17,11 @@ from . import __version__
 from .analytics.metrics import metric_catalog
 from .config import Settings, get_settings
 from .domain import (
+    Alert,
+    AlertCreate,
+    AlertSeverity,
+    AlertStatus,
+    AlertUpdate,
     Feedback,
     FeedbackCategory,
     FeedbackCreate,
@@ -33,6 +38,7 @@ from .domain import (
     Sale,
     SaleCreate,
     SaleUpdate,
+    TriggerType,
 )
 from .market_data import MarketDataError, MarketDataProvider, YahooFinanceProvider
 from .service import NotFoundError, PortfolioAnalyticsService, RealizedPeriod
@@ -99,6 +105,13 @@ def create_app(
             return service.portfolios.create(payload)
         except sqlite3.IntegrityError as exc:
             raise HTTPException(status_code=409, detail="Portfolio name already exists") from exc
+
+    @application.get("/api/portfolios/position-context")
+    def position_context(
+        symbol: str = Query(min_length=1, max_length=32),
+        portfolio_id: str | None = None,
+    ) -> dict[str, object]:
+        return service.get_position_context(symbol, portfolio_id)
 
     @application.get("/api/portfolios/{portfolio_id}", response_model=PortfolioDetail)
     def get_portfolio(portfolio_id: str) -> PortfolioDetail:
@@ -328,6 +341,57 @@ def create_app(
         deleted = service.delete_feedback(feedback_id)
         if not deleted:
             raise HTTPException(status_code=404, detail="Feedback record not found")
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    @application.post(
+        "/api/alerts",
+        response_model=Alert,
+        status_code=status.HTTP_201_CREATED,
+    )
+    def create_alert(payload: AlertCreate) -> Alert:
+        return service.create_alert(payload)
+
+    @application.get("/api/alerts", response_model=list[Alert])
+    def list_alerts(
+        symbol: str | None = None,
+        status_filter: Annotated[AlertStatus | None, Query(alias="status")] = None,
+        severity: AlertSeverity | None = None,
+        portfolio_id: str | None = None,
+        limit: int = Query(default=100, ge=1, le=500),
+    ) -> list[Alert]:
+        return service.list_alerts(
+            symbol=symbol,
+            status=status_filter,
+            severity=severity,
+            portfolio_id=portfolio_id,
+            limit=limit,
+        )
+
+    @application.post("/api/alerts/evaluate")
+    def evaluate_alerts(
+        symbol: str | None = None,
+    ) -> list[dict[str, object]]:
+        return service.evaluate_alerts(symbol=symbol)
+
+    @application.get("/api/alerts/{alert_id}", response_model=Alert)
+    def get_alert(alert_id: str) -> Alert:
+        item = service.get_alert(alert_id)
+        if item is None:
+            raise HTTPException(status_code=404, detail="Alert record not found")
+        return item
+
+    @application.patch("/api/alerts/{alert_id}", response_model=Alert)
+    def update_alert(alert_id: str, payload: AlertUpdate) -> Alert:
+        item = service.update_alert(alert_id, payload)
+        if item is None:
+            raise HTTPException(status_code=404, detail="Alert record not found")
+        return item
+
+    @application.delete("/api/alerts/{alert_id}", status_code=status.HTTP_204_NO_CONTENT)
+    def delete_alert(alert_id: str) -> Response:
+        deleted = service.delete_alert(alert_id)
+        if not deleted:
+            raise HTTPException(status_code=404, detail="Alert record not found")
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     return application

@@ -149,3 +149,52 @@ class Feedback(FeedbackCreate):
     resolution_note: str = ""
     created_at: datetime
     updated_at: datetime
+
+
+TriggerType = Literal[
+    "price_above",
+    "price_below",
+    "trailing_stop",
+    "atr_band",
+    "consecutive_breaches",
+    "volume_spike",
+]
+AlertSeverity = Literal["info", "medium", "high", "critical"]
+AlertStatus = Literal["active", "triggered", "cancelled", "acknowledged"]
+
+
+class AlertCreate(ContractModel):
+    symbol: str
+    portfolio_id: str | None = None
+    trigger_type: TriggerType
+    target_value: float
+    secondary_value: float | None = None
+    severity: AlertSeverity = "high"
+    action_message: str = Field(min_length=1, max_length=1000)
+    tags: str = Field(default="", max_length=300)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("symbol")
+    @classmethod
+    def normalize_symbol(cls, value: str) -> str:
+        return _normalized_symbol(value)
+
+
+class AlertUpdate(ContractModel):
+    status: AlertStatus | None = None
+    target_value: float | None = None
+    secondary_value: float | None = None
+    action_message: str | None = Field(default=None, min_length=1, max_length=1000)
+    severity: AlertSeverity | None = None
+    metadata: dict[str, Any] | None = None
+
+
+class Alert(AlertCreate):
+    id: str
+    status: AlertStatus = "active"
+    created_at: datetime
+    updated_at: datetime
+    triggered_at: datetime | None = None
+    last_checked_at: datetime | None = None
+    last_evaluated_price: float | None = None
+

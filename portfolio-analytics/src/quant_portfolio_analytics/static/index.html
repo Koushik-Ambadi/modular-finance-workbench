@@ -339,6 +339,7 @@
       <button type="button" class="feedback-tab-button active" data-tab="tab-record">➕ Record feedback</button>
       <button type="button" class="feedback-tab-button" data-tab="tab-feed">📋 Live feed (<span id="feedbackCountBadge">0</span>)</button>
       <button type="button" class="feedback-tab-button" data-tab="tab-roadmap">🗺️ Version roadmap</button>
+      <button type="button" class="feedback-tab-button" data-tab="tab-alerts">🔔 Triggers &amp; Alerts (<span id="alertCountBadge">0</span>)</button>
     </div>
 
     <!-- Tab 1: Record Feedback -->
@@ -465,6 +466,66 @@
 
       <div id="roadmapSectionsContainer" class="roadmap-sections-grid">
         <!-- Rendered by JS -->
+      </div>
+    </div>
+
+    <!-- Tab 4: Investment Action Triggers & Alerts -->
+    <div id="tab-alerts" class="feedback-tab-content">
+      <div class="feedback-filter-bar" style="justify-content: space-between;">
+        <div style="font-size: 12px; font-weight: 700; color: var(--text);">
+          ⚡ Action-Trigger &amp; Risk Notification Engine
+        </div>
+        <div style="display: flex; gap: 8px;">
+          <button id="evaluateAlertsButton" class="button button-primary button-sm" type="button">⚡ Check triggers now</button>
+          <button id="toggleAlertFormButton" class="button button-secondary button-sm" type="button">+ New alert</button>
+        </div>
+      </div>
+
+      <!-- New Alert Form -->
+      <form id="alertForm" class="hidden" style="background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; margin-bottom: 14px; padding: 14px 16px;">
+        <div class="form-row">
+          <label>Stock Yahoo Ticker
+            <input id="alSymbol" required placeholder="e.g. BANKBEES.NS, MOREALTY.NS, RELIANCE.NS">
+          </label>
+          <label>Trigger Type
+            <select id="alTriggerType" required>
+              <option value="price_above">Price reaches or rises above (price_above)</option>
+              <option value="price_below">Price drops to or below (price_below)</option>
+              <option value="trailing_stop">Trailing stop breach (trailing_stop)</option>
+              <option value="atr_band">Within ATR zone band (atr_band)</option>
+            </select>
+          </label>
+        </div>
+        <div class="form-row">
+          <label>Target Price Level (₹)
+            <input id="alTargetValue" type="number" step="any" required placeholder="e.g. 640.0">
+          </label>
+          <label>Secondary / Band Offset (optional)
+            <input id="alSecondaryValue" type="number" step="any" placeholder="e.g. 5.0 for ± band">
+          </label>
+        </div>
+        <div class="form-row">
+          <label>Severity Level
+            <select id="alSeverity" required>
+              <option value="high" selected>High (Urgent action)</option>
+              <option value="critical">Critical (Stop-loss / Risk cap)</option>
+              <option value="medium">Medium (Watchpoint)</option>
+              <option value="info">Info (Observation)</option>
+            </select>
+          </label>
+          <label>Agreed Action Message
+            <input id="alActionMessage" required maxlength="1000" placeholder="e.g. Sell 50% lot 1 at 640 resistance test">
+          </label>
+        </div>
+        <div class="dialog-actions" style="padding: 10px 0 0;">
+          <span class="spacer"></span>
+          <button type="button" id="cancelAlertFormButton" class="button button-secondary button-sm">Cancel</button>
+          <button type="submit" class="button button-primary button-sm">Save action trigger</button>
+        </div>
+      </form>
+
+      <div id="alertsContainer" class="feedback-feed-container">
+        <div class="subtle" style="padding: 1.5rem; text-align: center;">Loading active triggers…</div>
       </div>
     </div>
   </dialog>

@@ -16,6 +16,9 @@ import pandas as pd
 
 from .analytics.names import resolve_asset_name
 from .domain import (
+    Alert,
+    AlertCreate,
+    AlertUpdate,
     Feedback,
     FeedbackCreate,
     FeedbackUpdate,
@@ -124,6 +127,29 @@ class Database:
                     ON feedback(created_at DESC);
                 CREATE INDEX IF NOT EXISTS idx_feedback_priority
                     ON feedback(priority);
+
+                CREATE TABLE IF NOT EXISTS alerts (
+                    id TEXT PRIMARY KEY,
+                    symbol TEXT NOT NULL,
+                    portfolio_id TEXT,
+                    trigger_type TEXT NOT NULL,
+                    target_value REAL NOT NULL,
+                    secondary_value REAL,
+                    severity TEXT NOT NULL DEFAULT 'high',
+                    action_message TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'active',
+                    tags TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    triggered_at TEXT,
+                    last_checked_at TEXT,
+                    last_evaluated_price REAL,
+                    metadata TEXT NOT NULL DEFAULT '{}'
+                );
+                CREATE INDEX IF NOT EXISTS idx_alerts_symbol_status
+                    ON alerts(symbol, status);
+                CREATE INDEX IF NOT EXISTS idx_alerts_created_at
+                    ON alerts(created_at DESC);
                 """
             )
             lot_columns = {
@@ -197,6 +223,17 @@ def _feedback_from_row(row: sqlite3.Row) -> Feedback:
         except Exception:
             values["metadata"] = {}
     return Feedback(**values)
+
+
+def _alert_from_row(row: sqlite3.Row) -> Alert:
+    values = dict(row)
+    metadata_val = values.get("metadata", "{}")
+    if isinstance(metadata_val, str):
+        try:
+            values["metadata"] = json.loads(metadata_val)
+        except Exception:
+            values["metadata"] = {}
+    return Alert(**values)
 
 
 class PortfolioRepository:
@@ -667,6 +704,153 @@ class FeedbackRepository:
             "recent_entries": [item.model_dump(mode="json") for item in items[:10]],
             "executive_summary": " ".join(summary_parts),
         }
+
+
+class AlertRepository:
+    def __init__(self, database: Database) -> None:
+        self.database = database
+
+    def create(self, payload: AlertCreate) -> Alert:
+        alert_id = str(uuid4())
+        now = _utc_now()
+        metadata_str = json.dumps(payload.metadata or {})
+        with self.database.connect() as connection:
+            connection.execute(
+                """INSERT INTO alerts
+                (id, symbol, portfolio_id, trigger_type, target_value, secondary_value,
+                 severity, action_message, status, tags, created_at, updated_at,
+                 triggered_at, last_checked_at, last_evaluated_price, metadata)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?)""",
+                (
+                    alert_id,
+                    payload.symbol,
+                    payload.portfolio_id,
+                    payload.trigger_type,
+                    payload.target_value,
+                    payload.secondary_value,
+                    payload.severity,
+                    payload.action_message,
+                    "active",
+                    payload.tags,
+                    now,
+                    now,
+                    metadata_str,
+                ),
+            )
+        result = self.get(alert_id)
+        assert result is not None
+        return result
+
+    def get(self, alert_id: str) -> Alert | None:
+        with self.database.connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM alerts WHERE id = ?",
+                (alert_id,),
+            ).fetchone()
+        return _alert_from_row(row) if row else None
+
+    def list(
+        self,
+        symbol: str | None = None,
+        status: str | None = None,
+        severity: str | None = None,
+        portfolio_id: str | None = None,
+        limit: int = 100,
+    ) -> list[Alert]:
+        query = "SELECT * FROM alerts WHERE 1=1"
+        params: list[Any] = []
+        if symbol:
+            query += " AND symbol = ?"
+            params.append(symbol.strip().upper())
+        if status:
+            query += " AND status = ?"
+            params.append(status)
+        if severity:
+            query += " AND severity = ?"
+            params.append(severity)
+        if portfolio_id:
+            query += " AND portfolio_id = ?"
+            params.append(portfolio_id)
+        query += " ORDER BY created_at DESC LIMIT ?"
+        params.append(limit)
+
+        with self.database.connect() as connection:
+            rows = connection.execute(query, tuple(params)).fetchall()
+        return [_alert_from_row(row) for row in rows]
+
+    def update(self, alert_id: str, payload: AlertUpdate) -> Alert | None:
+        current = self.get(alert_id)
+        if current is None:
+            return None
+
+        status = payload.status if payload.status is not None else current.status
+        target_value = (
+            payload.target_value if payload.target_value is not None else current.target_value
+        )
+        secondary_value = (
+            payload.secondary_value
+            if payload.secondary_value is not None
+            else current.secondary_value
+        )
+        action_message = (
+            payload.action_message
+            if payload.action_message is not None
+            else current.action_message
+        )
+        severity = payload.severity if payload.severity is not None else current.severity
+        metadata = payload.metadata if payload.metadata is not None else current.metadata
+        metadata_str = json.dumps(metadata)
+        now = _utc_now()
+
+        with self.database.connect() as connection:
+            cursor = connection.execute(
+                """UPDATE alerts SET
+                    status = ?, target_value = ?, secondary_value = ?,
+                    action_message = ?, severity = ?, metadata = ?, updated_at = ?
+                WHERE id = ?""",
+                (
+                    status,
+                    target_value,
+                    secondary_value,
+                    action_message,
+                    severity,
+                    metadata_str,
+                    now,
+                    alert_id,
+                ),
+            )
+        return self.get(alert_id) if cursor.rowcount else None
+
+    def trigger(self, alert_id: str, current_price: float) -> Alert | None:
+        now = _utc_now()
+        with self.database.connect() as connection:
+            cursor = connection.execute(
+                """UPDATE alerts SET
+                    status = 'triggered',
+                    triggered_at = ?,
+                    last_checked_at = ?,
+                    last_evaluated_price = ?,
+                    updated_at = ?
+                WHERE id = ?""",
+                (now, now, current_price, now, alert_id),
+            )
+        return self.get(alert_id) if cursor.rowcount else None
+
+    def update_check(self, alert_id: str, current_price: float) -> None:
+        now = _utc_now()
+        with self.database.connect() as connection:
+            connection.execute(
+                """UPDATE alerts SET
+                    last_checked_at = ?,
+                    last_evaluated_price = ?
+                WHERE id = ?""",
+                (now, current_price, alert_id),
+            )
+
+    def delete(self, alert_id: str) -> bool:
+        with self.database.connect() as connection:
+            cursor = connection.execute("DELETE FROM alerts WHERE id = ?", (alert_id,))
+        return bool(cursor.rowcount)
 
 
 def seed_dummy_portfolio(portfolios: PortfolioRepository, lots: LotRepository) -> Portfolio:

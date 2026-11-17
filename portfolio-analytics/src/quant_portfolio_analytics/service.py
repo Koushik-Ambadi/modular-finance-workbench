@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, timedelta
+from decimal import Decimal
 from typing import Any, Literal
 
 from .analytics import AnalyticsEngine
@@ -11,6 +12,9 @@ from .analytics.accounting import build_fifo_ledger
 from .analytics.names import resolve_asset_name
 from .config import Settings
 from .domain import (
+    Alert,
+    AlertCreate,
+    AlertUpdate,
     Feedback,
     FeedbackCreate,
     FeedbackUpdate,
@@ -23,6 +27,7 @@ from .domain import (
 )
 from .market_data import CachedMarketDataService, MarketDataError, MarketDataProvider
 from .storage import (
+    AlertRepository,
     Database,
     FeedbackRepository,
     LotRepository,
@@ -47,6 +52,7 @@ class PortfolioAnalyticsService:
         self.sales = SaleRepository(self.database)
         self.bars = MarketBarRepository(self.database)
         self.feedback = FeedbackRepository(self.database)
+        self.alerts = AlertRepository(self.database)
         self.market_data = CachedMarketDataService(
             self.bars,
             provider,
@@ -491,3 +497,188 @@ class PortfolioAnalyticsService:
 
     def consolidate_feedback(self) -> dict[str, Any]:
         return self.feedback.consolidate()
+
+    def create_alert(self, payload: AlertCreate) -> Alert:
+        return self.alerts.create(payload)
+
+    def get_alert(self, alert_id: str) -> Alert | None:
+        return self.alerts.get(alert_id)
+
+    def list_alerts(
+        self,
+        symbol: str | None = None,
+        status: str | None = None,
+        severity: str | None = None,
+        portfolio_id: str | None = None,
+        limit: int = 100,
+    ) -> list[Alert]:
+        return self.alerts.list(
+            symbol=symbol,
+            status=status,
+            severity=severity,
+            portfolio_id=portfolio_id,
+            limit=limit,
+        )
+
+    def update_alert(self, alert_id: str, payload: AlertUpdate) -> Alert | None:
+        return self.alerts.update(alert_id, payload)
+
+    def delete_alert(self, alert_id: str) -> bool:
+        return self.alerts.delete(alert_id)
+
+    def evaluate_alerts(self, symbol: str | None = None) -> list[dict[str, Any]]:
+        active_alerts = self.alerts.list(symbol=symbol, status="active")
+        results: list[dict[str, Any]] = []
+        today = date.today()
+
+        for alert in active_alerts:
+            sym = alert.symbol
+            current_price = None
+            try:
+                frame = self.market_data.get_history(
+                    sym, start=today - timedelta(days=30), end=today
+                )
+                if not frame.empty:
+                    current_price = float(frame["close"].iloc[-1])
+            except Exception:
+                pass
+
+            if current_price is None:
+                results.append({
+                    "alert_id": alert.id,
+                    "symbol": sym,
+                    "status": "error",
+                    "message": "Market price unavailable",
+                })
+                continue
+
+            triggered = False
+            if alert.trigger_type == "price_above" and current_price >= alert.target_value:
+                triggered = True
+            elif alert.trigger_type == "price_below" and current_price <= alert.target_value:
+                triggered = True
+            elif alert.trigger_type == "trailing_stop" and current_price <= alert.target_value:
+                triggered = True
+            elif alert.trigger_type == "atr_band":
+                band = alert.secondary_value or 0.0
+                if abs(current_price - alert.target_value) <= band:
+                    triggered = True
+
+            if triggered:
+                updated = self.alerts.trigger(alert.id, current_price)
+                results.append({
+                    "alert_id": alert.id,
+                    "symbol": sym,
+                    "status": "triggered",
+                    "current_price": current_price,
+                    "target_value": alert.target_value,
+                    "severity": alert.severity,
+                    "action_message": alert.action_message,
+                    "alert": updated.model_dump(mode="json") if updated else None,
+                })
+            else:
+                self.alerts.update_check(alert.id, current_price)
+                results.append({
+                    "alert_id": alert.id,
+                    "symbol": sym,
+                    "status": "active",
+                    "current_price": current_price,
+                    "target_value": alert.target_value,
+                    "distance_points": round(current_price - alert.target_value, 2),
+                })
+
+        return results
+
+    def get_position_context(
+        self, symbol: str, portfolio_id: str | None = None
+    ) -> dict[str, Any]:
+        norm_sym = symbol.strip().upper()
+        if portfolio_id:
+            portfolios = [self.portfolios.get(portfolio_id)]
+            portfolios = [p for p in portfolios if p is not None]
+        else:
+            portfolios = self.portfolios.list()
+
+        matching_lots: list[dict[str, Any]] = []
+        matching_sales: list[dict[str, Any]] = []
+        portfolios_found: list[dict[str, str]] = []
+
+        total_bought_qty = Decimal("0")
+        total_bought_cost = Decimal("0")
+        total_sold_qty = Decimal("0")
+
+        for p in portfolios:
+            p_lots = [lot for lot in self.lots.list_for_portfolio(p.id) if lot.symbol == norm_sym]
+            p_sales = [s for s in self.sales.list_for_portfolio(p.id) if s.symbol == norm_sym]
+            if p_lots or p_sales:
+                portfolios_found.append({"id": p.id, "name": p.name, "currency": p.currency})
+                for lot in p_lots:
+                    total_bought_qty += lot.quantity
+                    total_bought_cost += (lot.quantity * lot.entry_price) + lot.fees
+                    matching_lots.append({
+                        "id": lot.id,
+                        "portfolio_id": p.id,
+                        "portfolio_name": p.name,
+                        "entry_date": lot.entry_date.isoformat(),
+                        "quantity": float(lot.quantity),
+                        "entry_price": float(lot.entry_price),
+                        "fees": float(lot.fees),
+                        "note": lot.note,
+                        "asset_name": lot.asset_name or resolve_asset_name(lot.symbol),
+                    })
+                for s in p_sales:
+                    total_sold_qty += s.quantity
+                    matching_sales.append({
+                        "id": s.id,
+                        "portfolio_id": p.id,
+                        "portfolio_name": p.name,
+                        "sold_at": s.sold_at.isoformat(),
+                        "quantity": float(s.quantity),
+                        "sale_price": float(s.sale_price),
+                        "fees": float(s.fees),
+                        "note": s.note,
+                    })
+
+        remaining_qty = max(Decimal("0"), total_bought_qty - total_sold_qty)
+        blended_cost_basis = (
+            float(total_bought_cost / total_bought_qty) if total_bought_qty > 0 else 0.0
+        )
+        total_cost = float(remaining_qty * Decimal(str(blended_cost_basis)))
+
+        current_price = blended_cost_basis
+        latest_date = None
+        try:
+            today = date.today()
+            bars_frame = self.market_data.get_history(
+                norm_sym, start=today - timedelta(days=30), end=today
+            )
+            if not bars_frame.empty:
+                current_price = float(bars_frame["close"].iloc[-1])
+                latest_date = bars_frame.index[-1].date().isoformat()
+        except Exception:
+            pass
+
+        current_value = float(remaining_qty) * current_price
+        unrealized_pnl = current_value - total_cost
+        unrealized_pnl_pct = (
+            ((current_value - total_cost) / total_cost) * 100.0 if total_cost > 0 else 0.0
+        )
+
+        theses = [lot["note"] for lot in matching_lots if lot["note"].strip()]
+
+        return {
+            "symbol": norm_sym,
+            "asset_name": resolve_asset_name(norm_sym),
+            "total_open_quantity": float(remaining_qty),
+            "blended_cost_basis": round(blended_cost_basis, 2),
+            "total_invested_cost": round(total_cost, 2),
+            "current_market_price": round(current_price, 2),
+            "latest_price_date": latest_date,
+            "current_market_value": round(current_value, 2),
+            "unrealized_pnl": round(unrealized_pnl, 2),
+            "unrealized_pnl_percent": round(unrealized_pnl_pct, 2),
+            "portfolios": portfolios_found,
+            "lots": matching_lots,
+            "sales": matching_sales,
+            "stated_theses": theses,
+        }

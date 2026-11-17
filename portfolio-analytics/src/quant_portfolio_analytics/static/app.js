@@ -1184,6 +1184,13 @@ const updateFeedbackBadge = async () => {
     if (countBadge) {
       countBadge.textContent = total;
     }
+    // Also update alert count badge
+    try {
+      const alerts = await api("/api/alerts");
+      const activeCount = alerts.filter(a => a.status === "active" || a.status === "triggered").length;
+      const alBadge = $("#alertCountBadge");
+      if (alBadge) alBadge.textContent = activeCount;
+    } catch (_) {}
     return summary;
   } catch (_) {
     return null;
@@ -1201,6 +1208,8 @@ const switchFeedbackTab = tabId => {
     loadFeedbackFeed();
   } else if (tabId === "tab-roadmap") {
     loadFeedbackRoadmap();
+  } else if (tabId === "tab-alerts") {
+    loadAlerts();
   }
 };
 
@@ -1450,6 +1459,156 @@ $("#copyRoadmapJsonButton").addEventListener("click", async () => {
     toast("Consolidated roadmap JSON copied to clipboard!");
   } catch (error) {
     toast("Failed to copy JSON: " + error.message, true);
+  }
+});
+
+// ==================== ALERTS & ACTION TRIGGERS SYSTEM ====================
+
+const loadAlerts = async () => {
+  const container = $("#alertsContainer");
+  if (!container) return;
+  container.innerHTML = `<div class="subtle" style="padding: 1.5rem; text-align: center;">Loading active triggers…</div>`;
+
+  try {
+    const alerts = await api("/api/alerts");
+    state.alertsList = alerts;
+    const activeCount = alerts.filter(a => a.status === "active" || a.status === "triggered").length;
+    const badge = $("#alertCountBadge");
+    if (badge) badge.textContent = activeCount;
+
+    if (alerts.length === 0) {
+      container.innerHTML = `
+        <div class="subtle" style="padding: 2.5rem 1rem; text-align: center; border: 1px dashed var(--line); border-radius: 8px;">
+          No action triggers or alerts configured yet. Click "+ New alert" to create one.
+        </div>`;
+      return;
+    }
+
+    container.innerHTML = alerts.map(al => {
+      const isTrig = al.status === "triggered";
+      const sevClass = `sev-${al.severity || "high"}`;
+      const statusClass = `status-${al.status || "active"}`;
+      const createdStr = al.created_at ? new Date(al.created_at).toLocaleDateString() : "";
+      const trigStr = al.triggered_at ? new Date(al.triggered_at).toLocaleTimeString() : "";
+
+      return `
+        <div class="alert-card ${sevClass} ${statusClass}" data-alert-id="${al.id}">
+          <div class="feedback-card-header">
+            <div class="feedback-card-badges">
+              <span class="badge-cat ${isTrig ? "badge-cat-bug" : "badge-cat-strategy"}">${al.symbol}</span>
+              <span class="badge-pri badge-pri-${al.severity}">${al.severity.toUpperCase()}</span>
+              <span class="badge-cat badge-cat-other">${al.trigger_type}</span>
+              ${isTrig ? `<span class="alert-badge-trig">🔥 TRIGGERED</span>` : `<span class="pill">${al.status}</span>`}
+            </div>
+            <div class="feedback-card-actions">
+              ${isTrig ? `<button type="button" class="button button-secondary button-sm al-ack-btn" data-alert-id="${al.id}">Acknowledge</button>` : ""}
+              <button type="button" class="icon-button al-del-btn" data-alert-id="${al.id}" title="Delete alert" style="font-size: 14px; color: var(--red);">🗑️</button>
+            </div>
+          </div>
+
+          <div style="font-size: 13px; font-weight: 700; margin: 4px 0 6px; color: var(--text);">
+            Target: ₹${number(al.target_value)} ${al.secondary_value ? `(± ₹${number(al.secondary_value)})` : ""}
+            ${al.last_evaluated_price != null ? `<span style="font-size: 11px; font-weight: 500; color: var(--text-dim); margin-left: 10px;">[Latest check: ₹${number(al.last_evaluated_price)}]</span>` : ""}
+          </div>
+
+          <p class="feedback-card-desc" style="margin-bottom: 6px;">
+            <strong>Agreed Action:</strong> ${escapeHtml(al.action_message)}
+          </p>
+
+          <div class="feedback-card-meta">
+            <span>📅 Created ${createdStr}</span>
+            ${isTrig ? `<span class="text-danger font-bold">⚡ Triggered at ${trigStr}</span>` : ""}
+            ${al.tags ? `<span>🏷️ ${escapeHtml(al.tags)}</span>` : ""}
+          </div>
+        </div>
+      `;
+    }).join("");
+  } catch (error) {
+    container.innerHTML = `<div class="subtle text-danger" style="padding: 1.5rem; text-align: center;">Failed to load alerts: ${escapeHtml(error.message)}</div>`;
+  }
+};
+
+$("#toggleAlertFormButton").addEventListener("click", () => {
+  const form = $("#alertForm");
+  form.classList.toggle("hidden");
+});
+
+$("#cancelAlertFormButton").addEventListener("click", () => {
+  $("#alertForm").classList.add("hidden");
+});
+
+$("#evaluateAlertsButton").addEventListener("click", async () => {
+  try {
+    toast("Evaluating active triggers against market data…");
+    const results = await api("/api/alerts/evaluate", { method: "POST" });
+    const triggered = results.filter(r => r.status === "triggered");
+    if (triggered.length > 0) {
+      toast(`⚡ ${triggered.length} alert(s) triggered!`, true);
+    } else {
+      toast(`Evaluated ${results.length} alert(s). None triggered.`);
+    }
+    await loadAlerts();
+    await updateFeedbackBadge();
+  } catch (error) {
+    toast(error.message, true);
+  }
+});
+
+$("#alertForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  try {
+    const payload = {
+      symbol: $("#alSymbol").value.trim().toUpperCase(),
+      trigger_type: $("#alTriggerType").value,
+      target_value: parseFloat($("#alTargetValue").value),
+      secondary_value: $("#alSecondaryValue").value ? parseFloat($("#alSecondaryValue").value) : null,
+      severity: $("#alSeverity").value,
+      action_message: $("#alActionMessage").value.trim()
+    };
+    await api("/api/alerts", {
+      method: "POST",
+      body: JSON.stringify(payload)
+    });
+    toast("Action trigger saved successfully!");
+    $("#alertForm").reset();
+    $("#alertForm").classList.add("hidden");
+    await loadAlerts();
+    await updateFeedbackBadge();
+  } catch (error) {
+    toast(error.message, true);
+  }
+});
+
+$("#alertsContainer").addEventListener("click", async event => {
+  const delBtn = event.target.closest(".al-del-btn");
+  if (delBtn) {
+    const id = delBtn.dataset.alertId;
+    if (!confirm("Delete this action trigger?")) return;
+    try {
+      await api(`/api/alerts/${id}`, { method: "DELETE" });
+      toast("Alert deleted");
+      await loadAlerts();
+      await updateFeedbackBadge();
+    } catch (error) {
+      toast(error.message, true);
+    }
+    return;
+  }
+
+  const ackBtn = event.target.closest(".al-ack-btn");
+  if (ackBtn) {
+    const id = ackBtn.dataset.alertId;
+    try {
+      await api(`/api/alerts/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: "acknowledged" })
+      });
+      toast("Alert acknowledged");
+      await loadAlerts();
+      await updateFeedbackBadge();
+    } catch (error) {
+      toast(error.message, true);
+    }
   }
 });
 

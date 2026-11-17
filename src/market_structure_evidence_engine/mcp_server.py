@@ -19,6 +19,11 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from .calculations import (
+    analyze_macro_cycle_and_swings,
+    compute_range_extrema_and_diagnostics,
+    evaluate_breakout_profile_for_levels,
+)
 from .evaluation import analyze, analyze_multi, audit_entry
 from .models import (
     AnalysisRequest,
@@ -64,6 +69,21 @@ AVAILABLE TOOLS:
    from connected endpoints, user sessions, and model audits.
 5. get_system_feedback_summary:
    Retrieves consolidated feedback, active bug reports, feature backlog, and version roadmap summaries.
+6. get_portfolio_position_context:
+   Directly inspects open lots, blended cost basis, total invested cost, unrealized PnL, lot-level buy dates, and user thesis notes
+   for a specific symbol across user portfolios.
+7. get_range_extrema_diagnostics:
+   Automates 52-week High/Low, All-Time High/Low, exact historical dates of occurrence, moving average postures (20, 50, 200 SMA),
+   Wilder ATR, and volume expansion ratios.
+8. evaluate_breakout_profile:
+   One-click structural evaluator for candidate breakout levels/supply zones, measuring consecutive closes, rejection wicks,
+   and volume expansion.
+9. audit_lot_entry:
+   Audits a recorded buy entry directly from the database by lot_id or symbol/date/price against historical range percentiles and market premise.
+10. analyze_macro_cycle:
+   Multi-year secular cycle analyzer computing calendar-year extrema, swing high/low sequences (HH, LH, HL, LL), cycle drawdowns, and optional ETF scale factors.
+11. create_investment_alert / evaluate_investment_alerts:
+   Automated alert and action-trigger engine with declarative conditions (price levels, trailing stop, ATR bands) and multi-level severity.
 
 
 OBSERVATION GROUPS & INTERPRETATION:
@@ -650,7 +670,123 @@ Evaluation Checklist:
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_feedback_priority ON feedback(priority)"
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS alerts (
+                id TEXT PRIMARY KEY,
+                symbol TEXT NOT NULL,
+                portfolio_id TEXT,
+                trigger_type TEXT NOT NULL,
+                target_value REAL NOT NULL,
+                secondary_value REAL,
+                severity TEXT NOT NULL DEFAULT 'high',
+                action_message TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'active',
+                tags TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                triggered_at TEXT,
+                last_checked_at TEXT,
+                last_evaluated_price REAL,
+                metadata TEXT NOT NULL DEFAULT '{}'
+            );
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_alerts_symbol_status ON alerts(symbol, status)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_alerts_created_at ON alerts(created_at DESC)"
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS portfolios (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                benchmark_symbol TEXT NOT NULL,
+                currency TEXT NOT NULL DEFAULT 'INR',
+                description TEXT NOT NULL DEFAULT '',
+                group_name TEXT NOT NULL DEFAULT 'Main',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS lots (
+                id TEXT PRIMARY KEY,
+                portfolio_id TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                asset_name TEXT NOT NULL DEFAULT '',
+                entry_date TEXT NOT NULL,
+                quantity TEXT NOT NULL,
+                entry_price TEXT NOT NULL,
+                fees TEXT NOT NULL DEFAULT '0',
+                note TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS sales (
+                id TEXT PRIMARY KEY,
+                portfolio_id TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                sold_at TEXT NOT NULL,
+                quantity TEXT NOT NULL,
+                sale_price TEXT NOT NULL,
+                fees TEXT NOT NULL DEFAULT '0',
+                note TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS market_bars (
+                symbol TEXT NOT NULL,
+                interval TEXT NOT NULL,
+                adjusted INTEGER NOT NULL,
+                date TEXT NOT NULL,
+                open REAL NOT NULL,
+                high REAL NOT NULL,
+                low REAL NOT NULL,
+                close REAL NOT NULL,
+                volume REAL NOT NULL,
+                source TEXT NOT NULL,
+                fetched_at TEXT NOT NULL,
+                PRIMARY KEY(symbol, interval, adjusted, date)
+            );
+            """
+        )
         return conn
+
+    def _load_bars_from_db(
+        conn: sqlite3.Connection, symbol: str, limit: int = 3000
+    ) -> list[OHLCVBar]:
+        rows = conn.execute(
+            """SELECT date, open, high, low, close, volume FROM market_bars
+            WHERE symbol = ? AND interval = '1d' ORDER BY date ASC LIMIT ?""",
+            (symbol.strip().upper(), limit),
+        ).fetchall()
+        result: list[OHLCVBar] = []
+        for r in rows:
+            ts = datetime.fromisoformat(r["date"]).replace(tzinfo=timezone.utc)
+            result.append(
+                OHLCVBar(
+                    timestamp=ts,
+                    open=float(r["open"]),
+                    high=float(r["high"]),
+                    low=float(r["low"]),
+                    close=float(r["close"]),
+                    volume=float(r["volume"]),
+                )
+            )
+        return result
 
     @server.tool()
     def record_system_feedback(
@@ -835,6 +971,445 @@ Evaluation Checklist:
                 f"{len(active_bugs)} active bug(s), {len(feature_backlog)} feature request(s), "
                 f"{len(strategies)} strategy idea(s), and {len(plans)} future plan(s) recorded."
             ),
+        }
+
+    @server.tool()
+    def get_portfolio_position_context(
+        symbol: str,
+        portfolio_id: str | None = None,
+    ) -> dict[str, object]:
+        """Inspect active lots, blended cost basis, total invested cost, unrealized PnL, and stated theses.
+
+        Directly queries the portfolio database across lots and sales tables to compute exact blended cost
+        basis and aggregate user notes written at entry.
+
+        Parameters:
+        - symbol: Instrument identifier (e.g. 'BANKBEES.NS', 'MOREALTY.NS', 'RELIANCE.NS').
+        - portfolio_id: Optional specific portfolio ID. If omitted, checks across all user portfolios.
+
+        Returns:
+        Structured context with open quantity, blended cost, current price, unrealized PnL, lot breakdown, and theses.
+        """
+        norm_sym = symbol.strip().upper()
+        with _open_feedback_db() as conn:
+            port_query = "SELECT id, name, currency FROM portfolios"
+            port_params: list[Any] = []
+            if portfolio_id:
+                port_query += " WHERE id = ?"
+                port_params.append(portfolio_id)
+            port_rows = conn.execute(port_query, tuple(port_params)).fetchall()
+
+            matching_lots = []
+            matching_sales = []
+            total_bought_qty = 0.0
+            total_bought_cost = 0.0
+            total_sold_qty = 0.0
+
+            for p in port_rows:
+                p_id = p["id"]
+                p_name = p["name"]
+                lots = conn.execute(
+                    "SELECT * FROM lots WHERE portfolio_id = ? AND symbol = ? ORDER BY entry_date ASC",
+                    (p_id, norm_sym),
+                ).fetchall()
+                sales = conn.execute(
+                    "SELECT * FROM sales WHERE portfolio_id = ? AND symbol = ? ORDER BY sold_at ASC",
+                    (p_id, norm_sym),
+                ).fetchall()
+
+                for l in lots:
+                    qty = float(l["quantity"])
+                    price = float(l["entry_price"])
+                    fees = float(l["fees"])
+                    total_bought_qty += qty
+                    total_bought_cost += (qty * price) + fees
+                    asset_name = l["asset_name"] if "asset_name" in l.keys() else ""
+                    matching_lots.append({
+                        "id": l["id"],
+                        "portfolio_id": p_id,
+                        "portfolio_name": p_name,
+                        "entry_date": l["entry_date"],
+                        "quantity": qty,
+                        "entry_price": price,
+                        "fees": fees,
+                        "note": l["note"],
+                        "asset_name": asset_name,
+                    })
+
+                for s in sales:
+                    s_qty = float(s["quantity"])
+                    total_sold_qty += s_qty
+                    matching_sales.append({
+                        "id": s["id"],
+                        "portfolio_id": p_id,
+                        "portfolio_name": p_name,
+                        "sold_at": s["sold_at"],
+                        "quantity": s_qty,
+                        "sale_price": float(s["sale_price"]),
+                        "fees": float(s["fees"]),
+                        "note": s["note"],
+                    })
+
+            # Latest price from market_bars
+            bar_row = conn.execute(
+                """SELECT close, date FROM market_bars
+                WHERE symbol = ? ORDER BY date DESC LIMIT 1""",
+                (norm_sym,),
+            ).fetchone()
+
+        rem_qty = max(0.0, total_bought_qty - total_sold_qty)
+        blended_cost = (total_bought_cost / total_bought_qty) if total_bought_qty > 0 else 0.0
+        total_cost = rem_qty * blended_cost
+
+        cur_price = float(bar_row["close"]) if bar_row else blended_cost
+        latest_date = bar_row["date"] if bar_row else None
+        cur_val = rem_qty * cur_price
+        unrealized_pnl = cur_val - total_cost
+        unrealized_pct = ((cur_val - total_cost) / total_cost) * 100.0 if total_cost > 0 else 0.0
+
+        theses = [lot["note"] for lot in matching_lots if lot["note"].strip()]
+
+        return {
+            "symbol": norm_sym,
+            "total_open_quantity": round(rem_qty, 4),
+            "blended_cost_basis": round(blended_cost, 2),
+            "total_invested_cost": round(total_cost, 2),
+            "current_market_price": round(cur_price, 2),
+            "latest_price_date": latest_date,
+            "current_market_value": round(cur_val, 2),
+            "unrealized_pnl": round(unrealized_pnl, 2),
+            "unrealized_pnl_percent": round(unrealized_pct, 2),
+            "lots": matching_lots,
+            "sales": matching_sales,
+            "stated_theses": theses,
+        }
+
+    @server.tool()
+    def get_range_extrema_diagnostics(
+        symbol: str,
+        bars: list[dict[str, Any]] | None = None,
+        lookback_bars: int | None = None,
+    ) -> dict[str, object]:
+        """Compute 52-week High/Low, All-Time High/Low, moving average postures, Wilder ATR, and volume expansion.
+
+        Parameters:
+        - symbol: Instrument identifier (e.g. 'BANKBEES.NS', '^NSEI').
+        - bars: Optional list of OHLCV bars. If omitted, bars are loaded automatically from local database cache.
+        - lookback_bars: Optional bar limit for analysis (e.g. 252 for 1 year).
+
+        Returns:
+        Structured extrema points, historical dates of occurrence, SMA 20/50/200 distances, and volume ratios.
+        """
+        if bars:
+            parsed_bars = _parse_bars(bars)
+        else:
+            with _open_feedback_db() as conn:
+                parsed_bars = _load_bars_from_db(conn, symbol)
+        if not parsed_bars:
+            raise ValueError(f"No bars available for {symbol}. Pass bars explicitly or populate cache.")
+
+        return compute_range_extrema_and_diagnostics(parsed_bars, lookback_bars=lookback_bars)
+
+    @server.tool()
+    def evaluate_breakout_profile(
+        symbol: str,
+        candidate_levels: list[float],
+        bars: list[dict[str, Any]] | None = None,
+        zone_atr_mult: float = 0.5,
+    ) -> dict[str, object]:
+        """One-click structural evaluator for candidate breakout levels, measuring consecutive closes and volume expansion.
+
+        Parameters:
+        - symbol: Instrument identifier.
+        - candidate_levels: List of resistance/breakout price levels to test (e.g. [640.0, 650.0]).
+        - bars: Optional OHLCV bars. If omitted, loaded from database.
+        - zone_atr_mult: Half-width ATR multiplier for the zone boundary (default: 0.5).
+
+        Returns:
+        Structured assessment with breach status, consecutive closes above, rejection wicks, and failure risk.
+        """
+        if not candidate_levels:
+            raise ValueError("candidate_levels list must not be empty")
+
+        if bars:
+            parsed_bars = _parse_bars(bars)
+        else:
+            with _open_feedback_db() as conn:
+                parsed_bars = _load_bars_from_db(conn, symbol)
+        if not parsed_bars:
+            raise ValueError(f"No bars available for {symbol}. Pass bars explicitly or populate cache.")
+
+        return evaluate_breakout_profile_for_levels(
+            symbol=symbol,
+            candidate_levels=candidate_levels,
+            bars=parsed_bars,
+            zone_atr_mult=zone_atr_mult,
+        )
+
+    @server.tool()
+    def audit_lot_entry(
+        lot_id: str | None = None,
+        symbol: str | None = None,
+        entry_date: str | None = None,
+        entry_price: float | None = None,
+        stated_reason: str | None = None,
+        bars: list[dict[str, Any]] | None = None,
+    ) -> dict[str, object]:
+        """Audit a trade entry directly by lot_id from storage or by explicit entry parameters.
+
+        Evaluates range percentile at entry, candle anatomy, moving average posture, and tests stated thesis.
+
+        Parameters:
+        - lot_id: Optional ID of the lot in the database. When provided, automatically resolves symbol, date, price, and note.
+        - symbol: Instrument identifier (optional if lot_id is provided).
+        - entry_date: ISO date of entry (optional if lot_id is provided).
+        - entry_price: Buy price of lot (optional if lot_id is provided).
+        - stated_reason: User's rationale/notes at entry (optional if lot_id is provided).
+        - bars: Optional historical OHLCV bars. If omitted, loaded from database up to entry_date.
+
+        Returns:
+        Standardized audit verdict, range percentiles (20d, 60d, 252d), and premise verification.
+        """
+        sym = symbol
+        e_date = entry_date
+        e_price = entry_price
+        reason = stated_reason
+
+        if lot_id:
+            with _open_feedback_db() as conn:
+                row = conn.execute("SELECT * FROM lots WHERE id = ?", (lot_id,)).fetchone()
+            if not row:
+                raise ValueError(f"Lot {lot_id} was not found in storage")
+            sym = row["symbol"]
+            e_date = row["entry_date"]
+            e_price = float(row["entry_price"])
+            reason = row["note"] if row["note"] else reason
+
+        if not sym or not e_date or e_price is None:
+            raise ValueError(
+                "symbol, entry_date, and entry_price must be provided directly or resolved via lot_id"
+            )
+
+        if bars:
+            parsed_bars = _parse_bars(bars)
+        else:
+            with _open_feedback_db() as conn:
+                parsed_bars = _load_bars_from_db(conn, sym)
+        if not parsed_bars:
+            raise ValueError(f"No bars available for {sym}.")
+
+        entry_dt = datetime.fromisoformat(e_date).date()
+        surrounding_bars = [b for b in parsed_bars if b.timestamp.date() <= entry_dt]
+        if not surrounding_bars:
+            surrounding_bars = parsed_bars[:50]
+
+        res = audit_entry(
+            symbol=sym,
+            entry_price=e_price,
+            entry_date=e_date,
+            bars=tuple(surrounding_bars),
+            stated_reason=reason,
+        )
+        return summarize_entry_audit(res)
+
+    @server.tool()
+    def analyze_macro_cycle(
+        symbol_or_index: str,
+        bars: list[dict[str, Any]] | None = None,
+        period_years: int = 5,
+        scale_factor: float = 1.0,
+    ) -> dict[str, object]:
+        """Analyze multi-year secular cycles, calendar-year extrema, and swing high/low sequences (HH, LH, HL, LL).
+
+        Parameters:
+        - symbol_or_index: Identifier of instrument or index (e.g. '^CNXREALTY', 'NIFTY', 'MOREALTY.NS').
+        - bars: Optional OHLCV bars. If omitted, loaded from database.
+        - period_years: Lookback in calendar years (default: 5).
+        - scale_factor: Multiplier to scale index points to ETF share prices (default: 1.0).
+
+        Returns:
+        Structured secular cycle breakdown with calendar-year performance, peak/trough sequences, and cycle drawdowns.
+        """
+        if bars:
+            parsed_bars = _parse_bars(bars)
+        else:
+            with _open_feedback_db() as conn:
+                parsed_bars = _load_bars_from_db(conn, symbol_or_index)
+        if not parsed_bars:
+            raise ValueError(f"No bars available for {symbol_or_index}.")
+
+        return analyze_macro_cycle_and_swings(
+            symbol_or_index=symbol_or_index,
+            bars=parsed_bars,
+            period_years=period_years,
+            scale_factor=scale_factor,
+        )
+
+    @server.tool()
+    def create_investment_alert(
+        symbol: str,
+        trigger_type: str,
+        target_value: float,
+        action_message: str,
+        secondary_value: float | None = None,
+        severity: str = "high",
+        portfolio_id: str | None = None,
+        tags: str = "",
+    ) -> dict[str, object]:
+        """Create a declarative alert / action trigger for automated risk management.
+
+        Parameters:
+        - symbol: Instrument identifier.
+        - trigger_type: One of 'price_above', 'price_below', 'trailing_stop', 'atr_band', 'consecutive_breaches', 'volume_spike'.
+        - target_value: Target price level or boundary.
+        - action_message: Action description (e.g. 'Sell 50% on test of 640 resistance').
+        - secondary_value: Optional secondary parameter (e.g. ATR multiple or trailing offset).
+        - severity: 'info', 'medium', 'high', or 'critical'. Default: 'high'.
+        - portfolio_id: Optional associated portfolio ID.
+        - tags: Comma-separated tags.
+
+        Returns:
+        Persisted alert record.
+        """
+        norm_sym = symbol.strip().upper()
+        alert_id = str(uuid4())
+        now = datetime.now(timezone.utc).isoformat()
+        with _open_feedback_db() as conn:
+            conn.execute(
+                """INSERT INTO alerts
+                (id, symbol, portfolio_id, trigger_type, target_value, secondary_value,
+                 severity, action_message, status, tags, created_at, updated_at,
+                 triggered_at, last_checked_at, last_evaluated_price, metadata)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, NULL, NULL, NULL, '{}')""",
+                (
+                    alert_id,
+                    norm_sym,
+                    portfolio_id,
+                    trigger_type,
+                    target_value,
+                    secondary_value,
+                    severity,
+                    action_message,
+                    tags,
+                    now,
+                    now,
+                ),
+            )
+            conn.commit()
+
+        return {
+            "id": alert_id,
+            "symbol": norm_sym,
+            "portfolio_id": portfolio_id,
+            "trigger_type": trigger_type,
+            "target_value": target_value,
+            "secondary_value": secondary_value,
+            "severity": severity,
+            "action_message": action_message,
+            "status": "active",
+            "created_at": now,
+        }
+
+    @server.tool()
+    def evaluate_investment_alerts(
+        symbol: str | None = None,
+    ) -> dict[str, object]:
+        """Evaluate all active alerts against the latest market prices in the database cache.
+
+        Parameters:
+        - symbol: Optional symbol to filter evaluation. If omitted, evaluates all active alerts.
+
+        Returns:
+        Summary of triggered alerts, remaining active alerts, and evaluated prices.
+        """
+        with _open_feedback_db() as conn:
+            query = "SELECT * FROM alerts WHERE status = 'active'"
+            params: list[Any] = []
+            if symbol:
+                query += " AND symbol = ?"
+                params.append(symbol.strip().upper())
+            rows = conn.execute(query, tuple(params)).fetchall()
+
+            triggered_alerts = []
+            active_alerts = []
+            now = datetime.now(timezone.utc).isoformat()
+
+            for r in rows:
+                sym = r["symbol"]
+                target_val = float(r["target_value"])
+                trig_type = r["trigger_type"]
+                sec_val = float(r["secondary_value"]) if r["secondary_value"] is not None else 0.0
+
+                bar_r = conn.execute(
+                    "SELECT close FROM market_bars WHERE symbol = ? ORDER BY date DESC LIMIT 1",
+                    (sym,),
+                ).fetchone()
+
+                if not bar_r:
+                    active_alerts.append({
+                        "id": r["id"],
+                        "symbol": sym,
+                        "status": "active",
+                        "current_price": None,
+                        "target_value": target_val,
+                    })
+                    continue
+
+                cur_price = float(bar_r["close"])
+                is_trig = False
+
+                if trig_type == "price_above" and cur_price >= target_val:
+                    is_trig = True
+                elif trig_type == "price_below" and cur_price <= target_val:
+                    is_trig = True
+                elif trig_type == "trailing_stop" and cur_price <= target_val:
+                    is_trig = True
+                elif trig_type == "atr_band" and abs(cur_price - target_val) <= sec_val:
+                    is_trig = True
+
+                if is_trig:
+                    conn.execute(
+                        """UPDATE alerts SET
+                            status = 'triggered',
+                            triggered_at = ?,
+                            last_checked_at = ?,
+                            last_evaluated_price = ?,
+                            updated_at = ?
+                        WHERE id = ?""",
+                        (now, now, cur_price, now, r["id"]),
+                    )
+                    triggered_alerts.append({
+                        "id": r["id"],
+                        "symbol": sym,
+                        "status": "triggered",
+                        "trigger_type": trig_type,
+                        "target_value": target_val,
+                        "current_price": cur_price,
+                        "severity": r["severity"],
+                        "action_message": r["action_message"],
+                    })
+                else:
+                    conn.execute(
+                        "UPDATE alerts SET last_checked_at = ?, last_evaluated_price = ? WHERE id = ?",
+                        (now, cur_price, r["id"]),
+                    )
+                    active_alerts.append({
+                        "id": r["id"],
+                        "symbol": sym,
+                        "status": "active",
+                        "trigger_type": trig_type,
+                        "target_value": target_val,
+                        "current_price": cur_price,
+                        "distance_points": round(cur_price - target_val, 2),
+                    })
+
+            conn.commit()
+
+        return {
+            "total_evaluated": len(rows),
+            "triggered_count": len(triggered_alerts),
+            "triggered_alerts": triggered_alerts,
+            "active_alerts": active_alerts,
         }
 
     return server
