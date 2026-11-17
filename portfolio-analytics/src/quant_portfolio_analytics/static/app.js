@@ -1158,8 +1158,304 @@ const todayText = dateTextFromIso(localDateIso(new Date()));
 $("#realizedStart").value = todayText;
 $("#realizedEnd").value = todayText;
 
+// ==================== FEEDBACK & ROADMAP SYSTEM ====================
+
+const categoryLabel = cat => {
+  switch (cat) {
+    case "bug": return "🐞 Bug";
+    case "feature": return "✨ Feature";
+    case "strategy": return "📈 Strategy";
+    case "idea": return "💡 Idea";
+    case "plan": return "🗺️ Plan";
+    default: return "📝 Other";
+  }
+};
+
+const updateFeedbackBadge = async () => {
+  try {
+    const summary = await api("/api/feedback/summary/consolidated");
+    const total = summary.total_count || 0;
+    const badge = $("#feedbackNavBadge");
+    const countBadge = $("#feedbackCountBadge");
+    if (badge) {
+      badge.textContent = total;
+      badge.classList.toggle("hidden", total === 0);
+    }
+    if (countBadge) {
+      countBadge.textContent = total;
+    }
+    return summary;
+  } catch (_) {
+    return null;
+  }
+};
+
+const switchFeedbackTab = tabId => {
+  document.querySelectorAll(".feedback-tab-button").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.tab === tabId);
+  });
+  document.querySelectorAll(".feedback-tab-content").forEach(content => {
+    content.classList.toggle("active", content.id === tabId);
+  });
+  if (tabId === "tab-feed") {
+    loadFeedbackFeed();
+  } else if (tabId === "tab-roadmap") {
+    loadFeedbackRoadmap();
+  }
+};
+
+const loadFeedbackFeed = async () => {
+  const container = $("#feedbackFeedContainer");
+  if (!container) return;
+  container.innerHTML = `<div class="subtle" style="padding: 1.5rem; text-align: center;">Loading feedback records…</div>`;
+
+  const category = $("#fbFilterCategory")?.value || "";
+  const status = $("#fbFilterStatus")?.value || "";
+  const search = ($("#fbSearchText")?.value || "").toLowerCase().trim();
+
+  const params = [];
+  if (category) params.push(`category=${encodeURIComponent(category)}`);
+  if (status) params.push(`status=${encodeURIComponent(status)}`);
+  const query = params.length > 0 ? `?${params.join("&")}` : "";
+
+  try {
+    const items = await api(`/api/feedback${query}`);
+    state.feedbackFeedItems = items;
+    let filtered = items;
+    if (search) {
+      filtered = items.filter(it =>
+        (it.title && it.title.toLowerCase().includes(search)) ||
+        (it.description && it.description.toLowerCase().includes(search)) ||
+        (it.tags && it.tags.toLowerCase().includes(search))
+      );
+    }
+
+    if (filtered.length === 0) {
+      container.innerHTML = `
+        <div class="subtle" style="padding: 2.5rem 1rem; text-align: center; border: 1px dashed var(--line); border-radius: 8px;">
+          No feedback records match the active filters.
+        </div>`;
+      return;
+    }
+
+    container.innerHTML = filtered.map(item => {
+      const catClass = `badge-cat-${item.category || "other"}`;
+      const priClass = `badge-pri-${item.priority || "medium"}`;
+      const statusVal = item.status || "open";
+      const createdStr = item.created_at ? new Date(item.created_at).toLocaleString() : "";
+      const hasRes = Boolean(item.resolution_note && item.resolution_note.trim());
+
+      return `
+        <div class="feedback-card" data-feedback-id="${item.id}">
+          <div class="feedback-card-header">
+            <div class="feedback-card-badges">
+              <span class="badge-cat ${catClass}">${categoryLabel(item.category)}</span>
+              <span class="badge-pri ${priClass}">${item.priority}</span>
+              <select class="status-select status-${statusVal}" data-feedback-id="${item.id}">
+                <option value="open" ${statusVal === "open" ? "selected" : ""}>Open</option>
+                <option value="triaged" ${statusVal === "triaged" ? "selected" : ""}>Triaged</option>
+                <option value="in_progress" ${statusVal === "in_progress" ? "selected" : ""}>In Progress</option>
+                <option value="resolved" ${statusVal === "resolved" ? "selected" : ""}>Resolved</option>
+                <option value="deferred" ${statusVal === "deferred" ? "selected" : ""}>Deferred</option>
+              </select>
+            </div>
+            <div class="feedback-card-actions">
+              <button type="button" class="icon-button fb-delete-btn" data-feedback-id="${item.id}" title="Delete record" style="font-size: 14px; color: var(--red);">🗑️</button>
+            </div>
+          </div>
+
+          <h3 class="feedback-card-title">${escapeHtml(item.title)}</h3>
+          <p class="feedback-card-desc">${escapeHtml(item.description)}</p>
+
+          ${hasRes ? `
+            <div class="res-note-block">
+              <strong>Resolution:</strong> ${escapeHtml(item.resolution_note)}
+            </div>
+          ` : ""}
+
+          <div class="feedback-card-meta">
+            <span>📅 ${createdStr}</span>
+            <span>📍 ${escapeHtml(item.source || "interaction")}</span>
+            ${item.endpoint ? `<span>🔗 ${escapeHtml(item.endpoint)}</span>` : ""}
+            ${item.tags ? `<span>🏷️ ${escapeHtml(item.tags)}</span>` : ""}
+            <span class="spacer"></span>
+            <button type="button" class="button button-secondary button-sm fb-note-btn" data-feedback-id="${item.id}">
+              ${hasRes ? "Edit note" : "+ Resolution note"}
+            </button>
+          </div>
+        </div>
+      `;
+    }).join("");
+  } catch (error) {
+    container.innerHTML = `<div class="subtle text-danger" style="padding: 1.5rem; text-align: center;">Failed to load feedback: ${escapeHtml(error.message)}</div>`;
+  }
+};
+
+const loadFeedbackRoadmap = async () => {
+  const container = $("#roadmapSectionsContainer");
+  if (!container) return;
+  container.innerHTML = `<div class="subtle" style="padding: 1.5rem; text-align: center;">Synthesizing roadmap…</div>`;
+
+  try {
+    const summary = await api("/api/feedback/summary/consolidated");
+    state.feedbackRoadmap = summary;
+
+    $("#rmTotalCount").textContent = summary.total_count ?? 0;
+    $("#rmActiveBugs").textContent = summary.active_bugs?.length ?? 0;
+    $("#rmFeatureCount").textContent = summary.feature_backlog?.length ?? 0;
+    $("#rmStrategyCount").textContent = summary.strategies_and_ideas?.length ?? 0;
+    $("#rmPlanCount").textContent = summary.future_plans?.length ?? 0;
+    $("#rmExecSummary").textContent = summary.executive_summary || "No feedback items yet.";
+
+    const renderColumn = (title, icon, items, emptyText) => {
+      const count = items ? items.length : 0;
+      const body = count === 0
+        ? `<div class="subtle" style="font-size: 11px; padding: 12px; text-align: center;">${emptyText}</div>`
+        : items.map(it => `
+            <div class="roadmap-mini-item pri-${it.priority || "medium"}">
+              <div class="roadmap-mini-header">
+                <span>${escapeHtml(it.title)}</span>
+                <span class="badge-pri badge-pri-${it.priority || "medium"}">${it.priority}</span>
+              </div>
+              <div class="roadmap-mini-desc">${escapeHtml(it.description)}</div>
+            </div>
+          `).join("");
+
+      return `
+        <div class="roadmap-column">
+          <div class="roadmap-col-title">
+            <span>${icon} ${title}</span>
+            <span class="count-badge">${count}</span>
+          </div>
+          <div class="roadmap-items-list">
+            ${body}
+          </div>
+        </div>
+      `;
+    };
+
+    container.innerHTML = `
+      ${renderColumn("Active Bugs & Fixes", "🚨", summary.active_bugs, "No open bugs recorded.")}
+      ${renderColumn("Feature Backlog", "🚀", summary.feature_backlog, "No pending feature requests.")}
+      ${renderColumn("Strategies & Hypotheses", "🧠", summary.strategies_and_ideas, "No active strategy models.")}
+      ${renderColumn("Version Milestones & Plans", "🗺️", summary.future_plans, "No future version plans.")}
+    `;
+  } catch (error) {
+    container.innerHTML = `<div class="subtle text-danger" style="padding: 1.5rem; text-align: center;">Failed to load roadmap: ${escapeHtml(error.message)}</div>`;
+  }
+};
+
+$("#feedbackButton").addEventListener("click", () => {
+  $("#feedbackDialog").showModal();
+  switchFeedbackTab("tab-record");
+  updateFeedbackBadge();
+});
+
+document.querySelectorAll(".feedback-tab-button").forEach(btn => {
+  btn.addEventListener("click", () => switchFeedbackTab(btn.dataset.tab));
+});
+
+$("#fbFilterCategory").addEventListener("change", loadFeedbackFeed);
+$("#fbFilterStatus").addEventListener("change", loadFeedbackFeed);
+$("#fbSearchText").addEventListener("input", () => {
+  window.clearTimeout(state.feedbackSearchTimer);
+  state.feedbackSearchTimer = window.setTimeout(loadFeedbackFeed, 200);
+});
+
+$("#feedbackForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  try {
+    const payload = {
+      category: $("#fbCategory").value,
+      priority: $("#fbPriority").value,
+      title: $("#fbTitle").value.trim(),
+      description: $("#fbDescription").value.trim(),
+      source: $("#fbSource").value,
+      endpoint: $("#fbEndpoint").value.trim(),
+      tags: $("#fbTags").value.trim()
+    };
+    await api("/api/feedback", {
+      method: "POST",
+      body: JSON.stringify(payload)
+    });
+    toast("Feedback recorded successfully!");
+    $("#fbTitle").value = "";
+    $("#fbDescription").value = "";
+    $("#fbTags").value = "";
+    await updateFeedbackBadge();
+    switchFeedbackTab("tab-feed");
+  } catch (error) {
+    toast(error.message, true);
+  }
+});
+
+$("#feedbackFeedContainer").addEventListener("change", async event => {
+  const select = event.target.closest(".status-select");
+  if (!select) return;
+  const id = select.dataset.feedbackId;
+  const newStatus = select.value;
+  try {
+    await api(`/api/feedback/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status: newStatus })
+    });
+    toast(`Status updated to ${newStatus}`);
+    await updateFeedbackBadge();
+    await loadFeedbackFeed();
+  } catch (error) {
+    toast(error.message, true);
+  }
+});
+
+$("#feedbackFeedContainer").addEventListener("click", async event => {
+  const delBtn = event.target.closest(".fb-delete-btn");
+  if (delBtn) {
+    const id = delBtn.dataset.feedbackId;
+    if (!confirm("Delete this feedback record?")) return;
+    try {
+      await api(`/api/feedback/${id}`, { method: "DELETE" });
+      toast("Feedback record deleted");
+      await updateFeedbackBadge();
+      await loadFeedbackFeed();
+    } catch (error) {
+      toast(error.message, true);
+    }
+    return;
+  }
+
+  const noteBtn = event.target.closest(".fb-note-btn");
+  if (noteBtn) {
+    const id = noteBtn.dataset.feedbackId;
+    const currentItem = state.feedbackFeedItems?.find(it => it.id === id);
+    const currentNote = currentItem?.resolution_note || "";
+    const note = prompt("Resolution note / fix details:", currentNote);
+    if (note === null) return;
+    try {
+      await api(`/api/feedback/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ resolution_note: note.trim() })
+      });
+      toast("Resolution note updated");
+      await loadFeedbackFeed();
+    } catch (error) {
+      toast(error.message, true);
+    }
+  }
+});
+
+$("#copyRoadmapJsonButton").addEventListener("click", async () => {
+  try {
+    const summary = await api("/api/feedback/summary/consolidated");
+    await navigator.clipboard.writeText(JSON.stringify(summary, null, 2));
+    toast("Consolidated roadmap JSON copied to clipboard!");
+  } catch (error) {
+    toast("Failed to copy JSON: " + error.message, true);
+  }
+});
+
 // Initial application boot
 applyTheme(state.theme);
+updateFeedbackBadge();
 loadPortfolios().catch(error => {
   setStatus(error.message, "error");
   toast(error.message, true);

@@ -179,3 +179,51 @@ def test_mcp_tool_audit_trade_entry_custom_config() -> None:
     assert "range_above_upper_threshold" in res["diagnostics"]["threshold_exceedances"]
 
 
+def test_mcp_feedback_tools(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    test_db = tmp_path / "mcp_feedback.sqlite3"
+    monkeypatch.setenv("FEEDBACK_DB_PATH", str(test_db))
+
+    server = create_server()
+    record_tool = server._tool_manager.get_tool("record_system_feedback")
+    summary_tool = server._tool_manager.get_tool("get_system_feedback_summary")
+
+    # 1. Record a bug from model audit
+    bug_res = record_tool.fn(
+        category="bug",
+        title="Volume expansion NaN on flat volume",
+        description="When 20-bar volume baseline is zero, ratio division raised ZeroDivisionError.",
+        source="model_audit",
+        endpoint="audit_trade_entry",
+        priority="high",
+        tags="audit, math, volume",
+        metadata={"symbol": "NIFTY", "bars_count": 25},
+    )
+    assert bug_res["id"]
+    assert bug_res["category"] == "bug"
+    assert bug_res["status"] == "open"
+    assert bug_res["priority"] == "high"
+
+    # 2. Record a strategy idea
+    strat_res = record_tool.fn(
+        category="strategy",
+        title="Multi-timeframe channel confluence",
+        description="Explore parallel channel combined with regression channel on daily chart.",
+        source="research_agent",
+        tags="strategy, channels",
+    )
+    assert strat_res["category"] == "strategy"
+
+    # 3. Get feedback summary
+    summary = summary_tool.fn()
+    assert summary["total_count"] == 2
+    assert summary["active_bugs_count"] == 1
+    assert summary["strategies_count"] == 1
+    assert len(summary["recent_entries"]) == 2
+
+    # 4. Filter by category
+    bug_only = summary_tool.fn(category="bug")
+    assert len(bug_only["recent_entries"]) == 1
+    assert bug_only["recent_entries"][0]["category"] == "bug"
+
+
+

@@ -44,6 +44,7 @@
           <div id="portfolioMeta" class="subtle">Preparing local data</div>
         </div>
         <div class="topbar-actions">
+          <button id="feedbackButton" class="button button-secondary" title="Feedback, bug reporting, strategies, ideas & roadmap">💬 Feedback <span id="feedbackNavBadge" class="nav-badge hidden">0</span></button>
           <button id="themeToggleButton" class="button button-secondary" title="Switch between Light and Dark mode">🌙 Dark mode</button>
           <button id="editPortfolioButton" class="button button-secondary">Settings</button>
           <button id="refreshButton" class="button button-primary"><span class="refresh-icon">↻</span> Refresh data</button>
@@ -321,6 +322,150 @@
     <div class="dialog-actions">
       <span class="spacer"></span>
       <button type="button" class="button button-primary close-dialog">Got it</button>
+    </div>
+  </dialog>
+
+  <!-- Feedback, Bug Log & Roadmap Modal -->
+  <dialog id="feedbackDialog" class="wide-dialog">
+    <div class="dialog-header">
+      <div>
+        <span class="eyebrow">Continuous improvement &amp; model feedback</span>
+        <h2>Feedback, Ideas &amp; Roadmap</h2>
+      </div>
+      <button type="button" class="icon-button close-dialog" aria-label="Close">×</button>
+    </div>
+
+    <div class="feedback-tabs-nav">
+      <button type="button" class="feedback-tab-button active" data-tab="tab-record">➕ Record feedback</button>
+      <button type="button" class="feedback-tab-button" data-tab="tab-feed">📋 Live feed (<span id="feedbackCountBadge">0</span>)</button>
+      <button type="button" class="feedback-tab-button" data-tab="tab-roadmap">🗺️ Version roadmap</button>
+    </div>
+
+    <!-- Tab 1: Record Feedback -->
+    <div id="tab-record" class="feedback-tab-content active">
+      <form id="feedbackForm">
+        <div class="form-row">
+          <label>Category
+            <select id="fbCategory" required>
+              <option value="bug">🐞 Bug (UI / Backend)</option>
+              <option value="feature">✨ Feature extension</option>
+              <option value="strategy">📈 Trading strategy / Model</option>
+              <option value="idea">💡 Idea / Hypothesis</option>
+              <option value="plan">🗺️ Future plan / Roadmap</option>
+              <option value="other">📝 Other observation</option>
+            </select>
+          </label>
+          <label>Priority
+            <select id="fbPriority" required>
+              <option value="low">Low</option>
+              <option value="medium" selected>Medium</option>
+              <option value="high">High</option>
+              <option value="critical">Critical</option>
+            </select>
+          </label>
+        </div>
+
+        <label>Title
+          <input id="fbTitle" required maxlength="200" placeholder="e.g. Add multi-currency USD support or Fix table sort on mobile">
+        </label>
+
+        <label>Detailed description
+          <textarea id="fbDescription" rows="4" required maxlength="5000" placeholder="Explain the bug behavior, feature requirement, strategy parameters, or version milestone…"></textarea>
+        </label>
+
+        <div class="form-row">
+          <label>Source
+            <select id="fbSource">
+              <option value="user_interaction" selected>User interaction</option>
+              <option value="model_finding">Model finding / LLM observation</option>
+              <option value="ui_testing">UI inspection</option>
+              <option value="api_client">API client</option>
+            </select>
+          </label>
+          <label>Endpoint / Component
+            <input id="fbEndpoint" maxlength="200" placeholder="e.g. /api/consolidated-analytics, Holdings table, SVG chart">
+          </label>
+        </div>
+
+        <label>Tags (comma separated)
+          <input id="fbTags" maxlength="300" placeholder="e.g. ui, sorting, dark-mode, risk-metrics">
+        </label>
+
+        <div class="dialog-actions">
+          <span class="spacer"></span>
+          <button type="button" class="button button-secondary close-dialog">Close</button>
+          <button type="submit" class="button button-primary">Save feedback record</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Tab 2: Live Feedback Feed -->
+    <div id="tab-feed" class="feedback-tab-content">
+      <div class="feedback-filter-bar">
+        <div class="filter-group">
+          <label>Category:</label>
+          <select id="fbFilterCategory">
+            <option value="">All categories</option>
+            <option value="bug">Bugs</option>
+            <option value="feature">Features</option>
+            <option value="strategy">Strategies</option>
+            <option value="idea">Ideas</option>
+            <option value="plan">Plans</option>
+          </select>
+        </div>
+        <div class="filter-group">
+          <label>Status:</label>
+          <select id="fbFilterStatus">
+            <option value="">All statuses</option>
+            <option value="open">Open</option>
+            <option value="triaged">Triaged</option>
+            <option value="in_progress">In Progress</option>
+            <option value="resolved">Resolved</option>
+          </select>
+        </div>
+        <div class="filter-group flex-1">
+          <input id="fbSearchText" placeholder="Search title or tags…">
+        </div>
+      </div>
+
+      <div id="feedbackFeedContainer" class="feedback-feed-container">
+        <div class="subtle" style="padding: 1.5rem; text-align: center;">Loading feedback records…</div>
+      </div>
+    </div>
+
+    <!-- Tab 3: Consolidated Roadmap -->
+    <div id="tab-roadmap" class="feedback-tab-content">
+      <div class="roadmap-summary-grid">
+        <div class="mini-kpi-card">
+          <span class="mini-kpi-label">Total Records</span>
+          <span id="rmTotalCount" class="mini-kpi-val">0</span>
+        </div>
+        <div class="mini-kpi-card">
+          <span class="mini-kpi-label">Active Bugs</span>
+          <span id="rmActiveBugs" class="mini-kpi-val text-danger">0</span>
+        </div>
+        <div class="mini-kpi-card">
+          <span class="mini-kpi-label">Candidate Features</span>
+          <span id="rmFeatureCount" class="mini-kpi-val text-primary">0</span>
+        </div>
+        <div class="mini-kpi-card">
+          <span class="mini-kpi-label">Strategies &amp; Ideas</span>
+          <span id="rmStrategyCount" class="mini-kpi-val text-success">0</span>
+        </div>
+        <div class="mini-kpi-card">
+          <span class="mini-kpi-label">Roadmap Milestones</span>
+          <span id="rmPlanCount" class="mini-kpi-val">0</span>
+        </div>
+      </div>
+
+      <div class="roadmap-actions-row">
+        <div id="rmExecSummary" class="roadmap-exec-summary subtle">Loading executive roadmap…</div>
+        <button id="copyRoadmapJsonButton" class="button button-secondary button-sm" type="button">📋 Copy JSON</button>
+      </div>
+
+      <div id="roadmapSectionsContainer" class="roadmap-sections-grid">
+        <!-- Rendered by JS -->
+      </div>
     </div>
   </dialog>
 

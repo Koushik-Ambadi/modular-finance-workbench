@@ -10,10 +10,21 @@ from .analytics import AnalyticsEngine
 from .analytics.accounting import build_fifo_ledger
 from .analytics.names import resolve_asset_name
 from .config import Settings
-from .domain import Lot, LotUpdate, PortfolioDetail, Sale, SaleCreate, SaleUpdate
+from .domain import (
+    Feedback,
+    FeedbackCreate,
+    FeedbackUpdate,
+    Lot,
+    LotUpdate,
+    PortfolioDetail,
+    Sale,
+    SaleCreate,
+    SaleUpdate,
+)
 from .market_data import CachedMarketDataService, MarketDataError, MarketDataProvider
 from .storage import (
     Database,
+    FeedbackRepository,
     LotRepository,
     MarketBarRepository,
     PortfolioRepository,
@@ -35,6 +46,7 @@ class PortfolioAnalyticsService:
         self.lots = LotRepository(self.database)
         self.sales = SaleRepository(self.database)
         self.bars = MarketBarRepository(self.database)
+        self.feedback = FeedbackRepository(self.database)
         self.market_data = CachedMarketDataService(
             self.bars,
             provider,
@@ -446,3 +458,36 @@ class PortfolioAnalyticsService:
             "overlaps": overlaps,
             "insights": insights,
         }
+
+    def record_feedback(self, payload: FeedbackCreate) -> Feedback:
+        return self.feedback.create(payload)
+
+    def get_feedback(self, feedback_id: str) -> Feedback | None:
+        return self.feedback.get(feedback_id)
+
+    def list_feedback(
+        self,
+        category: str | None = None,
+        status: str | None = None,
+        priority: str | None = None,
+        source: str | None = None,
+        tag: str | None = None,
+        limit: int = 100,
+    ) -> list[Feedback]:
+        return self.feedback.list(
+            category=category,
+            status=status,
+            priority=priority,
+            source=source,
+            tag=tag,
+            limit=limit,
+        )
+
+    def update_feedback(self, feedback_id: str, payload: FeedbackUpdate) -> Feedback | None:
+        return self.feedback.update(feedback_id, payload)
+
+    def delete_feedback(self, feedback_id: str) -> bool:
+        return self.feedback.delete(feedback_id)
+
+    def consolidate_feedback(self) -> dict[str, Any]:
+        return self.feedback.consolidate()

@@ -102,6 +102,28 @@ class Database:
                 );
                 CREATE INDEX IF NOT EXISTS idx_market_bars_coverage
                     ON market_bars(symbol, interval, adjusted, date);
+
+                CREATE TABLE IF NOT EXISTS feedback (
+                    id TEXT PRIMARY KEY,
+                    category TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    description TEXT NOT NULL,
+                    source TEXT NOT NULL DEFAULT 'user_interaction',
+                    endpoint TEXT NOT NULL DEFAULT '',
+                    priority TEXT NOT NULL DEFAULT 'medium',
+                    status TEXT NOT NULL DEFAULT 'open',
+                    tags TEXT NOT NULL DEFAULT '',
+                    resolution_note TEXT NOT NULL DEFAULT '',
+                    metadata TEXT NOT NULL DEFAULT '{}',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_feedback_category_status
+                    ON feedback(category, status);
+                CREATE INDEX IF NOT EXISTS idx_feedback_created_at
+                    ON feedback(created_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_feedback_priority
+                    ON feedback(priority);
                 """
             )
             lot_columns = {
@@ -164,6 +186,17 @@ def _sale_from_row(row: sqlite3.Row) -> Sale:
     values["sale_price"] = Decimal(values["sale_price"])
     values["fees"] = Decimal(values["fees"])
     return Sale(**values)
+
+
+def _feedback_from_row(row: sqlite3.Row) -> Feedback:
+    values = dict(row)
+    metadata_val = values.get("metadata", "{}")
+    if isinstance(metadata_val, str):
+        try:
+            values["metadata"] = json.loads(metadata_val)
+        except Exception:
+            values["metadata"] = {}
+    return Feedback(**values)
 
 
 class PortfolioRepository:
@@ -456,6 +489,184 @@ class MarketBarRepository:
                 records,
             )
         return len(records)
+
+
+class FeedbackRepository:
+    def __init__(self, database: Database) -> None:
+        self.database = database
+
+    def create(self, payload: FeedbackCreate) -> Feedback:
+        feedback_id = str(uuid4())
+        now = _utc_now()
+        metadata_str = json.dumps(payload.metadata or {})
+        with self.database.connect() as connection:
+            connection.execute(
+                """INSERT INTO feedback
+                (id, category, title, description, source, endpoint, priority,
+                 status, tags, resolution_note, metadata, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    feedback_id,
+                    payload.category,
+                    payload.title,
+                    payload.description,
+                    payload.source,
+                    payload.endpoint,
+                    payload.priority,
+                    "open",
+                    payload.tags,
+                    "",
+                    metadata_str,
+                    now,
+                    now,
+                ),
+            )
+        result = self.get(feedback_id)
+        assert result is not None
+        return result
+
+    def get(self, feedback_id: str) -> Feedback | None:
+        with self.database.connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM feedback WHERE id = ?",
+                (feedback_id,),
+            ).fetchone()
+        return _feedback_from_row(row) if row else None
+
+    def list(
+        self,
+        category: str | None = None,
+        status: str | None = None,
+        priority: str | None = None,
+        source: str | None = None,
+        tag: str | None = None,
+        limit: int = 100,
+    ) -> list[Feedback]:
+        query = "SELECT * FROM feedback WHERE 1=1"
+        params: list[Any] = []
+        if category:
+            query += " AND category = ?"
+            params.append(category)
+        if status:
+            query += " AND status = ?"
+            params.append(status)
+        if priority:
+            query += " AND priority = ?"
+            params.append(priority)
+        if source:
+            query += " AND source = ?"
+            params.append(source)
+        if tag:
+            query += " AND tags LIKE ?"
+            params.append(f"%{tag.strip()}%")
+        query += " ORDER BY created_at DESC LIMIT ?"
+        params.append(limit)
+
+        with self.database.connect() as connection:
+            rows = connection.execute(query, tuple(params)).fetchall()
+        return [_feedback_from_row(row) for row in rows]
+
+    def update(self, feedback_id: str, payload: FeedbackUpdate) -> Feedback | None:
+        current = self.get(feedback_id)
+        if current is None:
+            return None
+
+        status = payload.status if payload.status is not None else current.status
+        priority = payload.priority if payload.priority is not None else current.priority
+        title = payload.title if payload.title is not None else current.title
+        description = payload.description if payload.description is not None else current.description
+        tags = payload.tags if payload.tags is not None else current.tags
+        resolution_note = (
+            payload.resolution_note
+            if payload.resolution_note is not None
+            else current.resolution_note
+        )
+        metadata = payload.metadata if payload.metadata is not None else current.metadata
+        metadata_str = json.dumps(metadata)
+        now = _utc_now()
+
+        with self.database.connect() as connection:
+            cursor = connection.execute(
+                """UPDATE feedback SET
+                    status = ?, priority = ?, title = ?, description = ?,
+                    tags = ?, resolution_note = ?, metadata = ?, updated_at = ?
+                WHERE id = ?""",
+                (
+                    status,
+                    priority,
+                    title,
+                    description,
+                    tags,
+                    resolution_note,
+                    metadata_str,
+                    now,
+                    feedback_id,
+                ),
+            )
+        return self.get(feedback_id) if cursor.rowcount else None
+
+    def delete(self, feedback_id: str) -> bool:
+        with self.database.connect() as connection:
+            cursor = connection.execute("DELETE FROM feedback WHERE id = ?", (feedback_id,))
+        return bool(cursor.rowcount)
+
+    def consolidate(self) -> dict[str, Any]:
+        with self.database.connect() as connection:
+            rows = connection.execute("SELECT * FROM feedback ORDER BY created_at DESC").fetchall()
+
+        items = [_feedback_from_row(row) for row in rows]
+
+        status_counts = {"open": 0, "triaged": 0, "in_progress": 0, "resolved": 0, "deferred": 0}
+        category_counts = {
+            "bug": 0,
+            "feature": 0,
+            "strategy": 0,
+            "idea": 0,
+            "plan": 0,
+            "other": 0,
+        }
+        priority_counts = {"critical": 0, "high": 0, "medium": 0, "low": 0}
+
+        active_bugs = []
+        feature_backlog = []
+        strategies_and_ideas = []
+        future_plans = []
+
+        for item in items:
+            item_dict = item.model_dump(mode="json")
+            status_counts[item.status] = status_counts.get(item.status, 0) + 1
+            category_counts[item.category] = category_counts.get(item.category, 0) + 1
+            priority_counts[item.priority] = priority_counts.get(item.priority, 0) + 1
+
+            if item.category == "bug" and item.status in {"open", "triaged", "in_progress"}:
+                active_bugs.append(item_dict)
+            elif item.category == "feature" and item.status in {"open", "triaged", "in_progress"}:
+                feature_backlog.append(item_dict)
+            elif item.category in {"strategy", "idea"}:
+                strategies_and_ideas.append(item_dict)
+            elif item.category == "plan":
+                future_plans.append(item_dict)
+
+        summary_parts = [
+            f"Consolidated feedback database contains {len(items)} record(s).",
+            f"Active bugs: {len(active_bugs)} ({priority_counts.get('critical', 0)} critical, {priority_counts.get('high', 0)} high).",
+            f"Feature candidates: {len(feature_backlog)}.",
+            f"Active strategies/ideas: {len(strategies_and_ideas)}.",
+            f"Future version roadmap plans: {len(future_plans)}.",
+        ]
+
+        return {
+            "total_count": len(items),
+            "status_counts": status_counts,
+            "category_counts": category_counts,
+            "priority_counts": priority_counts,
+            "active_bugs": active_bugs,
+            "feature_backlog": feature_backlog,
+            "strategies_and_ideas": strategies_and_ideas,
+            "future_plans": future_plans,
+            "recent_entries": [item.model_dump(mode="json") for item in items[:10]],
+            "executive_summary": " ".join(summary_parts),
+        }
 
 
 def seed_dummy_portfolio(portfolios: PortfolioRepository, lots: LotRepository) -> Portfolio:

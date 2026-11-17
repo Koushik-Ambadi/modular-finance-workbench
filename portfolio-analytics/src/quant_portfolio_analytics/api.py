@@ -17,6 +17,12 @@ from . import __version__
 from .analytics.metrics import metric_catalog
 from .config import Settings, get_settings
 from .domain import (
+    Feedback,
+    FeedbackCategory,
+    FeedbackCreate,
+    FeedbackPriority,
+    FeedbackStatus,
+    FeedbackUpdate,
     Lot,
     LotCreate,
     LotUpdate,
@@ -272,6 +278,57 @@ def create_app(
             confidence_level=confidence_level,
             force_refresh=force_refresh,
         )
+
+    @application.post(
+        "/api/feedback",
+        response_model=Feedback,
+        status_code=status.HTTP_201_CREATED,
+    )
+    def create_feedback(payload: FeedbackCreate) -> Feedback:
+        return service.record_feedback(payload)
+
+    @application.get("/api/feedback", response_model=list[Feedback])
+    def list_feedback(
+        category: FeedbackCategory | None = None,
+        status_filter: Annotated[FeedbackStatus | None, Query(alias="status")] = None,
+        priority: FeedbackPriority | None = None,
+        source: str | None = None,
+        tag: str | None = None,
+        limit: int = Query(default=100, ge=1, le=500),
+    ) -> list[Feedback]:
+        return service.list_feedback(
+            category=category,
+            status=status_filter,
+            priority=priority,
+            source=source,
+            tag=tag,
+            limit=limit,
+        )
+
+    @application.get("/api/feedback/summary/consolidated")
+    def consolidated_feedback() -> dict[str, object]:
+        return service.consolidate_feedback()
+
+    @application.get("/api/feedback/{feedback_id}", response_model=Feedback)
+    def get_feedback(feedback_id: str) -> Feedback:
+        item = service.get_feedback(feedback_id)
+        if item is None:
+            raise HTTPException(status_code=404, detail="Feedback record not found")
+        return item
+
+    @application.patch("/api/feedback/{feedback_id}", response_model=Feedback)
+    def update_feedback(feedback_id: str, payload: FeedbackUpdate) -> Feedback:
+        item = service.update_feedback(feedback_id, payload)
+        if item is None:
+            raise HTTPException(status_code=404, detail="Feedback record not found")
+        return item
+
+    @application.delete("/api/feedback/{feedback_id}", status_code=status.HTTP_204_NO_CONTENT)
+    def delete_feedback(feedback_id: str) -> Response:
+        deleted = service.delete_feedback(feedback_id)
+        if not deleted:
+            raise HTTPException(status_code=404, detail="Feedback record not found")
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     return application
 

@@ -9,11 +9,15 @@ Broadcasts:
 
 from __future__ import annotations
 
+import json
 import os
+import sqlite3
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from .evaluation import analyze, analyze_multi, audit_entry
 from .models import (
@@ -55,6 +59,11 @@ AVAILABLE TOOLS:
    Audits a trade entry against historical bars and structure context. Evaluates configurable range percentiles
    (e.g. 20, 60, 252 bars), moving average posture (e.g. 20, 50, 200), momentum velocity across configurable windows,
    entry candle anatomy, volume activity, and tests against user-configured threshold boundaries.
+4. record_system_feedback:
+   Records structured feedback, UI/backend bug reports, feature extensions, strategy hypotheses, and future version plans
+   from connected endpoints, user sessions, and model audits.
+5. get_system_feedback_summary:
+   Retrieves consolidated feedback, active bug reports, feature backlog, and version roadmap summaries.
 
 
 OBSERVATION GROUPS & INTERPRETATION:
@@ -593,6 +602,240 @@ Evaluation Checklist:
             config=cfg,
         )
         return summarize_entry_audit(result)
+
+    def _feedback_db_path() -> Path:
+        env_val = os.environ.get("FEEDBACK_DB_PATH") or os.environ.get("PORTFOLIO_ANALYTICS_DB_PATH")
+        if env_val:
+            return Path(env_val)
+        return (
+            Path(__file__).resolve().parents[2]
+            / "portfolio-analytics"
+            / "data"
+            / "portfolio-analytics.sqlite3"
+        )
+
+    def _open_feedback_db() -> sqlite3.Connection:
+        db_path = _feedback_db_path()
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(db_path, timeout=15)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON")
+        conn.execute("PRAGMA busy_timeout = 15000")
+        conn.execute("PRAGMA journal_mode = WAL")
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS feedback (
+                id TEXT PRIMARY KEY,
+                category TEXT NOT NULL,
+                title TEXT NOT NULL,
+                description TEXT NOT NULL,
+                source TEXT NOT NULL DEFAULT 'user_interaction',
+                endpoint TEXT NOT NULL DEFAULT '',
+                priority TEXT NOT NULL DEFAULT 'medium',
+                status TEXT NOT NULL DEFAULT 'open',
+                tags TEXT NOT NULL DEFAULT '',
+                resolution_note TEXT NOT NULL DEFAULT '',
+                metadata TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_feedback_category_status ON feedback(category, status)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_feedback_created_at ON feedback(created_at DESC)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_feedback_priority ON feedback(priority)"
+        )
+        return conn
+
+    @server.tool()
+    def record_system_feedback(
+        category: str,
+        title: str,
+        description: str,
+        source: str = "model_finding",
+        endpoint: str = "",
+        priority: str = "medium",
+        tags: str = "",
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, object]:
+        """Record structured feedback, bug reports, feature extensions, strategies, ideas, or future roadmap plans.
+
+        Stores observations and findings from connected endpoints, models, and user interactions into the
+        persistent feedback repository for consolidation in subsequent development versions.
+
+        Parameters:
+        - category: One of 'bug', 'feature', 'strategy', 'idea', 'plan', 'other'.
+        - title: Short descriptive title (1 to 200 chars).
+        - description: Detailed explanation of the bug, proposed feature, trading strategy, or roadmap plan.
+        - source: Origin of the record (e.g. 'model_finding', 'user_interaction', 'api_endpoint', 'audit'). Default: 'model_finding'.
+        - endpoint: Component or endpoint name associated with the feedback.
+        - priority: 'low', 'medium', 'high', or 'critical'. Default: 'medium'.
+        - tags: Comma-separated tags (e.g. 'ui, dark-theme, momentum, backtest').
+        - metadata: Optional dictionary with supplementary diagnostic context or parameters.
+
+        Returns:
+        Structured feedback record as persisted in storage.
+        """
+        valid_categories = {"bug", "feature", "strategy", "idea", "plan", "other"}
+        valid_priorities = {"low", "medium", "high", "critical"}
+
+        norm_category = category.lower().strip()
+        if norm_category not in valid_categories:
+            norm_category = "other"
+
+        norm_priority = priority.lower().strip()
+        if norm_priority not in valid_priorities:
+            norm_priority = "medium"
+
+        if not title.strip():
+            raise ValueError("title must not be empty")
+        if not description.strip():
+            raise ValueError("description must not be empty")
+
+        feedback_id = str(uuid4())
+        now = datetime.now(timezone.utc).isoformat()
+        metadata_dict = metadata or {}
+        metadata_str = json.dumps(metadata_dict)
+
+        with _open_feedback_db() as conn:
+            conn.execute(
+                """INSERT INTO feedback
+                (id, category, title, description, source, endpoint, priority,
+                 status, tags, resolution_note, metadata, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    feedback_id,
+                    norm_category,
+                    title.strip()[:200],
+                    description.strip()[:5000],
+                    source.strip()[:100] or "model_finding",
+                    endpoint.strip()[:200],
+                    norm_priority,
+                    "open",
+                    tags.strip()[:300],
+                    "",
+                    metadata_str,
+                    now,
+                    now,
+                ),
+            )
+            conn.commit()
+
+        return {
+            "id": feedback_id,
+            "category": norm_category,
+            "title": title.strip()[:200],
+            "description": description.strip()[:5000],
+            "source": source.strip()[:100] or "model_finding",
+            "endpoint": endpoint.strip()[:200],
+            "priority": norm_priority,
+            "status": "open",
+            "tags": tags.strip()[:300],
+            "resolution_note": "",
+            "metadata": metadata_dict,
+            "created_at": now,
+            "updated_at": now,
+        }
+
+    @server.tool()
+    def get_system_feedback_summary(
+        category: str | None = None,
+        status: str | None = None,
+        limit: int = 50,
+    ) -> dict[str, object]:
+        """Retrieve consolidated feedback statistics, active bugs, candidate features, strategies, and roadmap plans.
+
+        Parameters:
+        - category: Optional category filter ('bug', 'feature', 'strategy', 'idea', 'plan', 'other').
+        - status: Optional status filter ('open', 'triaged', 'in_progress', 'resolved', 'deferred').
+        - limit: Maximum number of recent entries to return (default: 50).
+
+        Returns:
+        Structured summary with total counts, breakdown by status/priority/category, active bugs, and recent entries.
+        """
+        with _open_feedback_db() as conn:
+            rows = conn.execute("SELECT * FROM feedback ORDER BY created_at DESC").fetchall()
+
+        all_items = []
+        for r in rows:
+            meta = {}
+            try:
+                meta = json.loads(r["metadata"]) if r["metadata"] else {}
+            except Exception:
+                meta = {}
+            all_items.append({
+                "id": r["id"],
+                "category": r["category"],
+                "title": r["title"],
+                "description": r["description"],
+                "source": r["source"],
+                "endpoint": r["endpoint"],
+                "priority": r["priority"],
+                "status": r["status"],
+                "tags": r["tags"],
+                "resolution_note": r["resolution_note"],
+                "metadata": meta,
+                "created_at": r["created_at"],
+                "updated_at": r["updated_at"],
+            })
+
+        status_counts = {"open": 0, "triaged": 0, "in_progress": 0, "resolved": 0, "deferred": 0}
+        category_counts = {
+            "bug": 0,
+            "feature": 0,
+            "strategy": 0,
+            "idea": 0,
+            "plan": 0,
+            "other": 0,
+        }
+        priority_counts = {"critical": 0, "high": 0, "medium": 0, "low": 0}
+
+        active_bugs = []
+        feature_backlog = []
+        strategies = []
+        plans = []
+
+        for it in all_items:
+            status_counts[it["status"]] = status_counts.get(it["status"], 0) + 1
+            category_counts[it["category"]] = category_counts.get(it["category"], 0) + 1
+            priority_counts[it["priority"]] = priority_counts.get(it["priority"], 0) + 1
+
+            if it["category"] == "bug" and it["status"] in {"open", "triaged", "in_progress"}:
+                active_bugs.append(it)
+            elif it["category"] == "feature" and it["status"] in {"open", "triaged", "in_progress"}:
+                feature_backlog.append(it)
+            elif it["category"] in {"strategy", "idea"}:
+                strategies.append(it)
+            elif it["category"] == "plan":
+                plans.append(it)
+
+        filtered = all_items
+        if category:
+            filtered = [x for x in filtered if x["category"] == category.lower().strip()]
+        if status:
+            filtered = [x for x in filtered if x["status"] == status.lower().strip()]
+
+        return {
+            "total_count": len(all_items),
+            "status_counts": status_counts,
+            "category_counts": category_counts,
+            "priority_counts": priority_counts,
+            "active_bugs_count": len(active_bugs),
+            "feature_backlog_count": len(feature_backlog),
+            "strategies_count": len(strategies),
+            "future_plans_count": len(plans),
+            "recent_entries": filtered[:limit],
+            "executive_summary": (
+                f"{len(all_items)} total feedback item(s) logged. "
+                f"{len(active_bugs)} active bug(s), {len(feature_backlog)} feature request(s), "
+                f"{len(strategies)} strategy idea(s), and {len(plans)} future plan(s) recorded."
+            ),
+        }
 
     return server
 
