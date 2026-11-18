@@ -87,17 +87,17 @@ def evaluate_breakout_profile_for_levels(
         wick_ratio = metrics.rejection.median_rejection_wick_ratio or 0.0
 
         if false_breakouts >= 2 or (wick_ratio > 0.45 and not is_confirmed):
-            risk_level = "elevated"
-            risk_reason = "History of repeated false breakouts or strong upper defensive wicks"
+            risk_level = "elevated_breach_reversals"
+            risk_reason = "Historical breach reversals (false_breakout_count >= 2) or median rejection wick ratio > 0.45"
         elif vol_at_breach < 0.9 and is_confirmed:
-            risk_level = "moderate"
-            risk_reason = "Price closed above but volume expansion is below trailing baseline"
+            risk_level = "low_volume_expansion"
+            risk_reason = "Confirmed close above boundary with volume_at_breach < 0.9x baseline"
         elif is_confirmed:
-            risk_level = "low"
-            risk_reason = "Multiple confirmed daily closes with constructive posture"
+            risk_level = "confirmed_above_boundary"
+            risk_reason = "Multiple confirmed daily closes above boundary level"
         else:
-            risk_level = "testing"
-            risk_reason = "Currently approaching or testing resistance boundary"
+            risk_level = "boundary_containment"
+            risk_reason = "Price within boundary zone without confirmed close above"
 
         evaluations.append({
             "target_level": target_price,

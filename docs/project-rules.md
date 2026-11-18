@@ -8,16 +8,17 @@
 
 ## Active rules
 
-### PRJ-001 — Evidence output, no trade decisions
+### PRJ-001 — Strictly mathematical facts, zero categorical decisions or advice
 
 - Status: active
 - Added: 2026-10-18T17:15:00+05:30
-- Source: user project brief, 2026-10-18
-- Applies to: engine contracts and outputs
-- Rule: this layer returns raw, explainable observations and metrics about supplied structures and market data. It must not make trade decisions or present its output as a recommendation. Downstream systems or a human may combine the evidence with other context.
-- Rationale: keep measurement separate from decision authority.
-- Verification: review output schemas and examples for recommendations or hidden decision labels.
-- Related: `docs/architecture.md`, `docs/roadmap.md`
+- Updated: 2026-11-18T23:18:00+05:30
+- Source: user project brief, 2026-10-18; user directive on mathematical facts, 2026-11-18
+- Applies to: engine contracts, MCP tools, REST APIs, glossary explainers, UI presentations, and agent responses
+- Rule: this layer returns raw, explainable, mathematically verified observations and metrics about supplied market data, structures, and portfolios. It must strictly refrain from emitting categorical decisions or qualitative value judgments (e.g., "good", "bad", "positive"/"negative" as quality ratings, "buy", "sell", "hold", "healthy", "constructive", "strong", "weak", "favorable", "mediocre", "stellar"). All outputs, tool descriptions, and user explainers must state only verified mathematical facts, ratios, distributions, boundaries, and empirical frequencies. Downstream systems or a human combine evidence with other context.
+- Rationale: keep measurement purely empirical and completely separate from decision authority and subjective bias.
+- Verification: review output schemas, tool metadata, API payloads, UI glossary hints, and tests for qualitative adjectives or categorical decision labels.
+- Related: `AGENTS.md`, `docs/architecture.md`, `docs/roadmap.md`
 
 ### PRJ-002 — Incremental, modular development
 

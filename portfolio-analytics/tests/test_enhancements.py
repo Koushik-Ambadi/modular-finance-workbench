@@ -194,5 +194,5 @@ def test_multi_benchmark_and_inter_portfolio_analysis(tmp_path: Path) -> None:
         # Verify insights
         assert len(cons["insights"]) >= 3
         tags = {i["tag"] for i in cons["insights"]}
-        assert "Top Performer" in tags
-        assert "Duplicate Exposure" in tags
+        assert "Max Annualized Return" in tags
+        assert "Overlapping Holdings" in tags

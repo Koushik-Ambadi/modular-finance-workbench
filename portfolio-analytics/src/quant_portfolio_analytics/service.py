@@ -359,34 +359,34 @@ class PortfolioAnalyticsService:
         insights: list[dict[str, Any]] = []
 
         if portfolio_scorecards:
-            # 1. Best performing portfolio
+            # 1. Highest annualized return
             valid_returns = [c for c in portfolio_scorecards if c["annualized_return"] is not None]
             if valid_returns:
                 best_ret = max(valid_returns, key=lambda c: c["annualized_return"])
                 insights.append({
-                    "tag": "Top Performer",
-                    "badge": "success",
-                    "icon": "🏆",
-                    "title": f"'{best_ret['name']}' is leading total performance",
+                    "tag": "Max Annualized Return",
+                    "badge": "neutral",
+                    "icon": "📊",
+                    "title": f"'{best_ret['name']}' has highest annualized return ({best_ret['annualized_return']:+.1%})",
                     "text": (
-                        f"Delivering an annualized return of {best_ret['annualized_return']:+.1%} "
-                        f"with a Sortino ratio of {best_ret['sortino_ratio'] or 0:.2f}. "
-                        f"It currently accounts for {best_ret['share_of_wealth']:.1%} of your overall wealth."
+                        f"Annualized return: {best_ret['annualized_return']:+.1%} | "
+                        f"Sortino ratio: {best_ret['sortino_ratio'] or 0:.2f} | "
+                        f"Share of aggregate capital: {best_ret['share_of_wealth']:.1%}."
                     ),
                 })
 
-            # 2. Defensive anchor
+            # 2. Lowest market beta
             valid_betas = [c for c in portfolio_scorecards if c["beta"] is not None]
             if valid_betas:
                 defensive = min(valid_betas, key=lambda c: c["beta"])
                 insights.append({
-                    "tag": "Defensive Cushion",
+                    "tag": "Min Market Beta",
                     "badge": "neutral",
-                    "icon": "🛡️",
-                    "title": f"'{defensive['name']}' provides portfolio stability",
+                    "icon": "📉",
+                    "title": f"'{defensive['name']}' has lowest benchmark sensitivity (Beta {defensive['beta']:.2f})",
                     "text": (
-                        f"With a market beta of {defensive['beta']:.2f} and maximum historical drawdown of "
-                        f"{defensive['maximum_drawdown'] or 0:.1%}, this portfolio helps insulate your assets during market pullbacks."
+                        f"Market beta: {defensive['beta']:.2f} | "
+                        f"Maximum historical drawdown: {defensive['maximum_drawdown'] or 0:.1%}."
                     ),
                 })
 
@@ -394,24 +394,23 @@ class PortfolioAnalyticsService:
             dominant = max(portfolio_scorecards, key=lambda c: c["share_of_wealth"])
             if dominant["share_of_wealth"] > 0.6 and len(portfolio_scorecards) > 1:
                 insights.append({
-                    "tag": "Capital Concentration",
-                    "badge": "warning",
+                    "tag": "Capital Distribution",
+                    "badge": "neutral",
                     "icon": "⚖️",
-                    "title": f"Heavy concentration in '{dominant['name']}'",
+                    "title": f"Concentration in '{dominant['name']}' exceeds 60%",
                     "text": (
-                        f"{dominant['share_of_wealth']:.1%} of your total wealth is held in '{dominant['name']}'. "
-                        f"Be aware that your aggregate net worth is largely driven by this portfolio's trajectory."
+                        f"{dominant['share_of_wealth']:.1%} of aggregate capital is allocated to '{dominant['name']}'."
                     ),
                 })
             elif len(portfolio_scorecards) > 1:
                 insights.append({
-                    "tag": "Balanced Allocation",
+                    "tag": "Capital Distribution",
                     "badge": "neutral",
                     "icon": "⚖️",
-                    "title": "Healthy capital diversification across portfolios",
+                    "title": "Capital distributed across multiple portfolios",
                     "text": (
-                        f"Your wealth is divided across {len(portfolio_scorecards)} portfolios across "
-                        f"{len(groups_map)} group(s). No single portfolio exceeds 60% concentration."
+                        f"Aggregate capital is divided across {len(portfolio_scorecards)} portfolios across "
+                        f"{len(groups_map)} group(s). No single portfolio exceeds 60% of total assets."
                     ),
                 })
 
@@ -420,33 +419,33 @@ class PortfolioAnalyticsService:
                 top_overlap = overlaps[0]
                 names = ", ".join(o["asset_name"] for o in overlaps[:3])
                 insights.append({
-                    "tag": "Duplicate Exposure",
-                    "badge": "warning",
+                    "tag": "Overlapping Holdings",
+                    "badge": "neutral",
                     "icon": "🔍",
                     "title": f"{len(overlaps)} asset(s) held across multiple portfolios",
                     "text": (
-                        f"You hold overlapping positions in {names}. "
-                        f"Your largest common asset '{top_overlap['asset_name']}' represents "
-                        f"{top_overlap['aggregate_share']:.1%} of your total net worth across {len(top_overlap['occurrences'])} portfolios."
+                        f"Positions present in multiple accounts: {names}. "
+                        f"Largest overlapping asset '{top_overlap['asset_name']}' represents "
+                        f"{top_overlap['aggregate_share']:.1%} of aggregate assets across {len(top_overlap['occurrences'])} portfolios."
                     ),
                 })
             else:
                 insights.append({
-                    "tag": "No Overlaps",
-                    "badge": "success",
-                    "icon": "✨",
-                    "title": "Clean separation of holdings",
-                    "text": "None of your stocks are duplicated across portfolios. Each portfolio holds distinct assets.",
+                    "tag": "Disjoint Holdings",
+                    "badge": "neutral",
+                    "icon": "◽",
+                    "title": "Zero overlapping assets across portfolios",
+                    "text": "Every portfolio holds disjoint ticker symbols with no cross-portfolio position duplication.",
                 })
 
             # 5. Booked profit summary
             if total_realized_pnl > 0:
                 insights.append({
-                    "tag": "Booked Wealth",
-                    "badge": "success",
-                    "icon": "💰",
-                    "title": "Total realized gains across all accounts",
-                    "text": f"You have booked a total of {total_realized_pnl:,.2f} in realized profits from exits across your portfolios.",
+                    "tag": "Cumulative Realized PnL",
+                    "badge": "neutral",
+                    "icon": "📊",
+                    "title": "Cumulative realized PnL across all accounts",
+                    "text": f"Aggregate realized gain from completed position exits totals {total_realized_pnl:,.2f}.",
                 })
 
         return {

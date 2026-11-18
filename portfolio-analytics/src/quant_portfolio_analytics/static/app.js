@@ -105,102 +105,102 @@ function toggleTheme() {
   applyTheme(state.theme === "dark" ? "light" : "dark");
 }
 
-// Plain-English hints glossary for non-technical persons
+// Plain-English hints glossary for non-technical persons (strictly factual & mathematical)
 const METRIC_HINTS = {
   "annualized-return": {
-    title: "Annual Growth Rate (CAGR)",
-    hint: "The average compounded yearly growth rate of your money. Tells you how fast your portfolio is expanding each year.",
-    interpretation: "Above 12-14% is strong equity growth; compare with Bank FD (~7%) and Nifty 50 (~12-13%)."
+    title: "Annualized Return (CAGR)",
+    hint: "Compounded annual growth rate: (Ending Value / Beginning Value)^(1 / Years) - 1.",
+    interpretation: "Expressed as an annualized rate. Benchmark reference: Nifty 50 CAGR and fixed deposit rates."
   },
   "annualized-volatility": {
-    title: "Annual Volatility (Price Bounciness)",
-    hint: "How wildly your portfolio value swings up and down over a year. Lower means a calmer journey; higher means a rollercoaster ride.",
-    interpretation: "10-15% is calm; 15-22% is normal equity turbulence; >25% indicates high turbulence."
+    title: "Annualized Volatility",
+    hint: "Sample standard deviation of daily log returns annualized by multiplying by sqrt(252).",
+    interpretation: "Measures statistical dispersion of daily portfolio returns around the sample mean."
   },
   "downside-deviation": {
-    title: "Downside Risk (Painful Drops Only)",
-    hint: "Measures volatility only when your portfolio plunges. Unlike standard volatility, it doesn't punish upward growth surges.",
-    interpretation: "Lower is better. This is the direct risk denominator used in the Sortino ratio."
+    title: "Downside Deviation",
+    hint: "Root mean square of negative return deviations below the target (MAR = 0): sqrt(mean(min(0, r_t)^2)) * sqrt(252).",
+    interpretation: "Direct risk denominator for the Sortino ratio; quantifies dispersion of negative returns only."
   },
   "maximum-drawdown": {
-    title: "Maximum Historical Plunge",
-    hint: "The deepest drop from peak to trough in portfolio history. Represents worst-case loss if you bought at the peak before a crash.",
-    interpretation: "-5% to -12% is mild; -12% to -20% is normal equity drawdown; worse than -25% requires patience."
+    title: "Maximum Drawdown",
+    hint: "Largest observed peak-to-trough percentage decline in cumulative portfolio value: min((V_t - Peak_t) / Peak_t).",
+    interpretation: "Quantifies historical maximum percentage decline from an antecedent peak."
   },
   "current-drawdown": {
-    title: "Current Distance from All-Time High",
-    hint: "How far below your portfolio's record high you are right now. 0% means you are sitting at an all-time peak today!",
-    interpretation: "Shows how much ground needs to be recovered to reach new record territory."
+    title: "Current Drawdown",
+    hint: "Percentage distance from all-time peak valuation to the latest observation: (V_latest - Peak_all_time) / Peak_all_time.",
+    interpretation: "Equals 0.0% when current valuation is at or above historical peak."
   },
   "historical-var": {
-    title: "Value at Risk (95% Safety Floor)",
-    hint: "On 19 out of 20 regular trading days (95% of the time), your daily loss is expected to be no worse than this percentage.",
-    interpretation: "E.g., -1.5% means normal daily drops stay inside 1.5%."
+    title: "Historical Value at Risk (95% VaR)",
+    hint: "5th percentile cutoff of daily returns. On 95% of historical sessions, daily returns were >= this value.",
+    interpretation: "Non-parametric quantile; reflects historical 1-in-20 trading session return boundary."
   },
   "historical-cvar": {
-    title: "Crash Day Average Loss (CVaR)",
-    hint: "When severe market panic strikes (the worst 5% disaster days), this is the average daily loss you experienced.",
-    interpretation: "Shows your true tail-risk damage when market crashes occur."
+    title: "Conditional Value at Risk (95% CVaR)",
+    hint: "Empirical arithmetic mean of daily returns strictly below the 5th percentile VaR cutoff: E[R | R < VaR_0.95].",
+    interpretation: "Quantifies conditional mean loss magnitude in the lower 5% tail of historical returns."
   },
   "beta": {
-    title: "Market Sensitivity (Beta vs Nifty)",
-    hint: "Beta = 1.0 moves in lockstep with Nifty 50. Beta = 0.8 means if Nifty drops 10%, you drop only ~8% (defensive cushion). Beta = 1.3 means aggressive 30% larger swings.",
-    interpretation: "<1.0 is calm and defensive; 1.0 matches the index; >1.2 is high-beta aggressive."
+    title: "Market Beta (Slope vs Benchmark)",
+    hint: "OLS regression slope coefficient against benchmark returns: Cov(R_p, R_m) / Var(R_m).",
+    interpretation: "Beta = 1.0 indicates unit sensitivity; beta < 1.0 indicates lower sensitivity; beta > 1.0 indicates amplified sensitivity."
   },
   "benchmark-correlation": {
-    title: "Market Synchronization (Correlation)",
-    hint: "How closely your daily price moves mirror the broader market. 1.0 is identical movement; 0.0 is completely independent.",
-    interpretation: "0.7 to 0.95 is common for diversified Indian stock portfolios."
+    title: "Benchmark Pearson Correlation",
+    hint: "Pearson correlation coefficient (r) between portfolio and benchmark daily returns, bounded between -1.0 and +1.0.",
+    interpretation: "Values between 0.70 and 0.95 are common for equity portfolios benchmarked to broad market indices."
   },
   "regression-r-squared": {
-    title: "Market-Driven Proportion (R²)",
-    hint: "Percentage of your gains driven purely by broad market tides vs your own independent stock choices.",
-    interpretation: "High R² (>80%) means index-following; lower R² means your stock picks drive the outcome."
+    title: "Coefficient of Determination (R²)",
+    hint: "Proportion of total portfolio return variance explained by benchmark returns: Correlation(R_p, R_m)^2.",
+    interpretation: "Higher R² reflects higher systematic proportion; lower R² reflects higher idiosyncratic variance."
   },
   "jensen-alpha": {
-    title: "Stock-Picking Edge (Jensen's Alpha)",
-    hint: "The true test of investment skill! Excess annual return generated above market expectations after adjusting for risk.",
-    interpretation: "Positive alpha means your stock picks beat the market on a risk-adjusted basis."
+    title: "Jensen's Alpha",
+    hint: "Annualized intercept from the CAPM regression model: (R_p - R_f) - Beta * (R_m - R_f).",
+    interpretation: "Measures return differential relative to CAPM expected return given portfolio beta."
   },
   "sharpe-ratio": {
-    title: "Sharpe Ratio (Risk-to-Reward)",
-    hint: "Classic risk-adjusted return scorecard. Measures excess return earned per unit of total price fluctuation.",
-    interpretation: "<1.0 is mediocre; 1.0 - 1.9 is good; 2.0+ is stellar. Higher is better."
+    title: "Sharpe Ratio",
+    hint: "Ratio of annualized excess return over risk-free rate to annualized standard deviation: (CAGR - R_f) / Volatility.",
+    interpretation: "Quantifies excess return earned per unit of total return dispersion."
   },
   "sortino-ratio": {
-    title: "Sortino Ratio (Smart Risk-to-Reward)",
-    hint: "Better than Sharpe! It only penalizes harmful downward drops—it never punishes your portfolio for fast upward gains.",
-    interpretation: ">1.0 is good; >2.0 is outstanding. A high Sortino means high gains with minimal stomach drops."
+    title: "Sortino Ratio",
+    hint: "Ratio of annualized excess return over risk-free rate to downside deviation: (CAGR - R_f) / Downside Deviation.",
+    interpretation: "Quantifies excess return earned per unit of downside negative return dispersion."
   },
   "calmar-ratio": {
-    title: "Calmar Ratio (Return vs Worst Drawdown)",
-    hint: "Annual return divided by your deepest historical drawdown. Tells you if returns were worth the stomach-churning drop you had to endure.",
-    interpretation: ">1.0 is healthy; >2.0 means annual gains are more than double the deepest crash."
+    title: "Calmar Ratio",
+    hint: "Annualized return (CAGR) divided by absolute value of historical maximum drawdown: CAGR / abs(Max Drawdown).",
+    interpretation: "Quantifies annualized return earned per unit of maximum historical peak-to-trough drawdown."
   },
   "up-capture": {
-    title: "Bull Market Participation (Up Capture)",
-    hint: "How much of the market's rally you catch when stocks rise. 110% means you gained 11% when the market gained 10%.",
-    interpretation: "Higher is better. Aim for Up Capture > 100%."
+    title: "Up-Market Capture Ratio",
+    hint: "Compound portfolio return divided by compound benchmark return during sessions where benchmark return > 0.",
+    interpretation: "Ratio > 100% indicates portfolio compound return exceeded benchmark compound return during rising sessions."
   },
   "down-capture": {
-    title: "Bear Market Cushion (Down Capture)",
-    hint: "How much of the market's drop you take when stocks fall. 80% means when Nifty dropped 10%, you lost only 8%.",
-    interpretation: "Lower is better. Ideally, Up Capture should be higher than Down Capture."
+    title: "Down-Market Capture Ratio",
+    hint: "Compound portfolio return divided by compound benchmark return during sessions where benchmark return < 0.",
+    interpretation: "Ratio < 100% indicates portfolio compound decline was less severe than benchmark compound decline."
   },
   "active-hit-rate": {
-    title: "Daily Win Rate vs Benchmark",
-    hint: "Percentage of trading days your portfolio finished ahead of the market benchmark index.",
-    interpretation: "Above 50% means you beat the market on most trading days."
+    title: "Active Daily Hit Rate",
+    hint: "Proportion of trading sessions where portfolio return exceeded benchmark return: Count(R_p > R_m) / Total Days.",
+    interpretation: "Empirical frequency of positive active daily excess returns relative to 50% binomial baseline."
   },
   "tracking-error": {
-    title: "Benchmark Divergence (Tracking Error)",
-    hint: "How closely your portfolio hugs the index. Low tracking error means index-like behavior; high tracking error means an active, independent portfolio.",
-    interpretation: "2-4% is index-like; 6-12% is an active stock portfolio."
+    title: "Tracking Error",
+    hint: "Annualized sample standard deviation of excess daily returns: std(R_p - R_m) * sqrt(252).",
+    interpretation: "Quantifies dispersion of active returns; lower values indicate tighter index tracking."
   },
   "stress-alpha-5pct": {
-    title: "Crash Defense (Stress Alpha)",
-    hint: "How your portfolio defended itself during the market's worst 5% crash days. Positive means your portfolio acted like a shield.",
-    interpretation: "Positive indicates strong resilience during market panic."
+    title: "Tail Stress Alpha (Worst 5% Benchmark Days)",
+    hint: "Mean active return differential on the 5% worst single-day drops of the benchmark index.",
+    interpretation: "Measures active return divergence under extreme benchmark stress conditions."
   }
 };
 
@@ -760,7 +760,7 @@ function renderConsolidatedView() {
     ["Unrealized profit", currency(s.total_unrealized_pnl), percent(s.total_unrealized_pnl_ratio), tone(s.total_unrealized_pnl), "Combined open profit across all your investments."],
     ["Booked profit (realized)", currency(s.total_realized_pnl), "Locked-in gains", tone(s.total_realized_pnl), "Total profits you have locked in to date from completed sales."],
     ["Portfolio count", `${s.portfolio_count} portfolios`, `${d.groups?.length || 0} group(s)`, "", "Number of separate portfolio containers you manage."],
-    ["Overlapping stocks", `${d.overlaps?.length || 0} duplicates`, d.overlaps?.length ? "Shared across accounts" : "Clean separation", d.overlaps?.length ? "negative" : "positive", "Stocks held in more than one portfolio at the same time."]
+    ["Overlapping stocks", `${d.overlaps?.length || 0} duplicates`, d.overlaps?.length ? "Present in >1 portfolio" : "Disjoint across portfolios", "", "Stocks held in more than one portfolio at the same time."]
   ];
   $("#consolidatedSummaryCards").innerHTML = cards.map(([label, value, detail, klass, hintText]) => `
     <article class="summary-card">
