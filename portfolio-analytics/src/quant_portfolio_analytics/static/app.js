@@ -6,9 +6,15 @@ const state = {
   holdingsSort: { column: "weight", direction: "desc" },
   showExitedHoldings: false,
   consolidatedData: null,
+  activePortfolioTab: window.location.hash.match(/tab=([a-z]+)/)?.[1] || localStorage.getItem("portfolio_lens_tab") || "overview",
+  lotFilter: "",
+  lotPage: 1,
+  saleFilter: "",
+  salePage: 1,
 };
 
 const $ = selector => document.querySelector(selector);
+const $$ = selector => document.querySelectorAll(selector);
 const basePath = window.location.pathname.startsWith("/finance") ? "/finance" : "";
 
 const api = async (path, options = {}) => {
@@ -280,6 +286,7 @@ async function loadSelected(force = false) {
   $("#singlePortfolioView").classList.remove("hidden");
   $("#consolidatedView").classList.add("hidden");
   $("#consolidatedNavButton").classList.remove("active");
+  switchPortfolioTab(state.activePortfolioTab);
   renderPortfolioList();
 
   const portfolioId = state.selectedId;
@@ -363,10 +370,35 @@ function renderAnalytics() {
   renderHoldings();
   renderStockAnalysis();
   renderRealized();
-  renderProvenance();
+  renderLots();
   renderSales();
   renderCharges();
   renderDividends();
+  renderProvenance();
+
+  const openHoldings = (state.analytics.holdings || []).filter(item => Number(item.quantity) > 1e-9);
+  const countBadge = $("#tabHoldingsCount");
+  if (countBadge) countBadge.textContent = openHoldings.length;
+
+  if (state.activePortfolioTab) {
+    switchPortfolioTab(state.activePortfolioTab);
+  }
+}
+
+function switchPortfolioTab(targetTab) {
+  state.activePortfolioTab = targetTab || "overview";
+  try {
+    localStorage.setItem("portfolio_lens_tab", state.activePortfolioTab);
+    if (window.location.hash !== `#tab=${state.activePortfolioTab}`) {
+      history.replaceState(null, "", `#tab=${state.activePortfolioTab}`);
+    }
+  } catch (_) {}
+  $$(".view-tab-btn").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.tabTarget === state.activePortfolioTab);
+  });
+  $$(".portfolio-tab-view").forEach(view => {
+    view.classList.toggle("hidden", view.dataset.tabContent !== state.activePortfolioTab);
+  });
 }
 
 function renderSummary() {
@@ -496,7 +528,6 @@ function metricRow(item, showPlain = false) {
           <span class="metric-name">${escapeHtml(item.plain_title || item.label)}</span>
           <button type="button" class="metric-explain-btn" data-explain-id="${item.id}" data-explain-label="${escapeHtml(item.label)}" aria-label="Explain ${item.label}">ℹ️</button>
         </div>
-        <div class="metric-method">${item.category.toUpperCase()} · ${escapeHtml(item.method)} · n=${item.observations}</div>
         ${plainText}
       </div>
       <div class="metric-value-wrap">
@@ -518,9 +549,12 @@ function renderHeuristics() {
   $("#heuristicList").innerHTML = items.length
     ? items.map(item => `
       <article class="heuristic-card">
-        <strong>${escapeHtml(item.subject)} · ${escapeHtml(item.id)}</strong>
-        <p>${escapeHtml(item.message)}</p>
-        <div class="heuristic-rule">${escapeHtml(item.rule)}</div>
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+          <strong>${escapeHtml(item.subject)}</strong>
+          <span class="pill pill-amber" style="font-size: 10px;">${escapeHtml(item.id.replace(/^H-/, ""))}</span>
+        </div>
+        <p style="margin: 4px 0 6px; font-size: 12px; color: var(--text);">${escapeHtml(item.message)}</p>
+        <div class="heuristic-rule">Trigger: <code>${escapeHtml(item.rule)}</code></div>
       </article>
     `).join("")
     : '<div class="empty-state">No configured investigation rule fired. This is not an all-clear signal.</div>';
@@ -664,6 +698,14 @@ function renderStockAnalysis() {
 
   const displayName = selected.asset_name || selected.symbol;
 
+  const dd = $("#stockSelectorDropdown");
+  if (dd) {
+    dd.innerHTML = activeHoldings.map(item => {
+      const name = item.asset_name || item.symbol;
+      return `<option value="${escapeHtml(item.symbol)}" ${item.symbol === selected.symbol ? "selected" : ""}>${escapeHtml(name)}</option>`;
+    }).join("");
+  }
+
   $("#stockSelector").innerHTML = activeHoldings.map(item => {
     const name = item.asset_name || item.symbol;
     return `<button class="stock-chip ${item.symbol === selected.symbol ? "active" : ""}" data-stock-symbol="${escapeHtml(item.symbol)}">${escapeHtml(name)}</button>`;
@@ -711,9 +753,22 @@ function renderRealized() {
 
 function renderLots() {
   if (!state.detail) return;
-  $("#lotCount").textContent = `${state.detail.lots.length} buys`;
-  $("#lotsTable").innerHTML = state.detail.lots.length
-    ? state.detail.lots.map(lot => `
+  const lots = state.detail.lots || [];
+  $("#lotCount").textContent = `${lots.length} buys`;
+  const q = (state.lotFilter || "").toLowerCase().trim();
+  const filtered = q
+    ? lots.filter(l => (l.asset_name || "").toLowerCase().includes(q) || (l.symbol || "").toLowerCase().includes(q))
+    : lots;
+
+  const pageSize = 12;
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  if (state.lotPage > totalPages) state.lotPage = totalPages;
+  if (state.lotPage < 1) state.lotPage = 1;
+  const start = (state.lotPage - 1) * pageSize;
+  const pageItems = filtered.slice(start, start + pageSize);
+
+  $("#lotsTable").innerHTML = pageItems.length
+    ? pageItems.map(lot => `
       <div class="lot-row">
         <div>
           <div class="lot-title">${escapeHtml(lot.asset_name || lot.symbol)} · ${number(lot.quantity, 4)} @ ${currency(Number(lot.entry_price))}</div>
@@ -723,15 +778,44 @@ function renderLots() {
         <button class="edit-lot" data-lot-id="${lot.id}">Edit</button>
       </div>
     `).join("")
-    : '<div class="empty-state">Add a stock entry to begin.</div>';
+    : `<div class="empty-state">${q ? "No buys match search." : "Add a stock entry to begin."}</div>`;
+
+  const pEl = $("#lotsPagination");
+  if (pEl) {
+    pEl.innerHTML = `
+      <span>Showing ${filtered.length ? start + 1 : 0}–${Math.min(start + pageSize, filtered.length)} of ${filtered.length} buys</span>
+      <div class="pagination-controls">
+        <button type="button" class="pagination-btn" id="prevLotsBtn" ${state.lotPage <= 1 ? "disabled" : ""}>◀ Prev</button>
+        <span>Page ${state.lotPage} / ${totalPages}</span>
+        <button type="button" class="pagination-btn" id="nextLotsBtn" ${state.lotPage >= totalPages ? "disabled" : ""}>Next ▶</button>
+      </div>
+    `;
+  }
 }
 
 function renderSales() {
   if (!state.detail) return;
-  $("#saleCount").textContent = `${state.detail.sales.length} sales`;
+  const sales = [...(state.detail.sales || [])].reverse();
+  $("#saleCount").textContent = `${sales.length} sales`;
   const realized = state.analytics?.realized?.all_time?.events || [];
-  $("#salesTable").innerHTML = state.detail.sales.length
-    ? [...state.detail.sales].reverse().map(sale => {
+  const q = (state.saleFilter || "").toLowerCase().trim();
+  const filtered = q
+    ? sales.filter(s => {
+      const result = realized.find(item => item.id === s.id);
+      const stockName = result?.asset_name || state.analytics?.holdings?.find(h => h.symbol === s.symbol)?.asset_name || s.symbol;
+      return stockName.toLowerCase().includes(q) || s.symbol.toLowerCase().includes(q);
+    })
+    : sales;
+
+  const pageSize = 12;
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  if (state.salePage > totalPages) state.salePage = totalPages;
+  if (state.salePage < 1) state.salePage = 1;
+  const start = (state.salePage - 1) * pageSize;
+  const pageItems = filtered.slice(start, start + pageSize);
+
+  $("#salesTable").innerHTML = pageItems.length
+    ? pageItems.map(sale => {
       const result = realized.find(item => item.id === sale.id);
       const stockName = result?.asset_name || state.analytics?.holdings?.find(h => h.symbol === sale.symbol)?.asset_name || sale.symbol;
       return `
@@ -745,7 +829,19 @@ function renderSales() {
         </div>
       `;
     }).join("")
-    : '<div class="empty-state">No sale events recorded.</div>';
+    : `<div class="empty-state">${q ? "No sales match search." : "No sale events recorded."}</div>`;
+
+  const pEl = $("#salesPagination");
+  if (pEl) {
+    pEl.innerHTML = `
+      <span>Showing ${filtered.length ? start + 1 : 0}–${Math.min(start + pageSize, filtered.length)} of ${filtered.length} sales</span>
+      <div class="pagination-controls">
+        <button type="button" class="pagination-btn" id="prevSalesBtn" ${state.salePage <= 1 ? "disabled" : ""}>◀ Prev</button>
+        <span>Page ${state.salePage} / ${totalPages}</span>
+        <button type="button" class="pagination-btn" id="nextSalesBtn" ${state.salePage >= totalPages ? "disabled" : ""}>Next ▶</button>
+      </div>
+    `;
+  }
 }
 
 function renderProvenance() {
@@ -1138,6 +1234,56 @@ $("#stockSelector").addEventListener("click", event => {
   if (!button) return;
   state.selectedSymbol = button.dataset.stockSymbol;
   renderStockAnalysis();
+});
+
+$("#stockSelectorDropdown")?.addEventListener("change", event => {
+  state.selectedSymbol = event.target.value;
+  renderStockAnalysis();
+});
+
+$("#portfolioViewTabs")?.addEventListener("click", event => {
+  const btn = event.target.closest(".view-tab-btn");
+  if (!btn) return;
+  switchPortfolioTab(btn.dataset.tabTarget);
+});
+
+$("#lotSearchInput")?.addEventListener("input", event => {
+  state.lotFilter = event.target.value;
+  state.lotPage = 1;
+  renderLots();
+});
+
+$("#saleSearchInput")?.addEventListener("input", event => {
+  state.saleFilter = event.target.value;
+  state.salePage = 1;
+  renderSales();
+});
+
+$("#lotsPagination")?.addEventListener("click", event => {
+  if (event.target.closest("#prevLotsBtn") && state.lotPage > 1) {
+    state.lotPage--;
+    renderLots();
+  } else if (event.target.closest("#nextLotsBtn")) {
+    state.lotPage++;
+    renderLots();
+  }
+});
+
+$("#salesPagination")?.addEventListener("click", event => {
+  if (event.target.closest("#prevSalesBtn") && state.salePage > 1) {
+    state.salePage--;
+    renderSales();
+  } else if (event.target.closest("#nextSalesBtn")) {
+    state.salePage++;
+    renderSales();
+  }
+});
+
+window.addEventListener("hashchange", () => {
+  const hash = window.location.hash.match(/tab=([a-z]+)/)?.[1];
+  if (hash && hash !== state.activePortfolioTab) {
+    switchPortfolioTab(hash);
+  }
 });
 
 $("#realizedPeriod").addEventListener("change", async event => {

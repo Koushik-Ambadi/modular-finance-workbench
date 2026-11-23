@@ -52,6 +52,9 @@ def build_portfolio_series(
 
     for symbol, symbol_lots in by_symbol.items():
         close = prices[symbol].reindex(common_index).ffill()
+        first_valid = close.first_valid_index()
+        if first_valid is not None:
+            close = close.bfill()
         quantity = pd.Series(0.0, index=common_index)
         for lot in symbol_lots:
             eligible = common_index[common_index >= pd.Timestamp(lot.entry_date)]
@@ -389,24 +392,18 @@ class AnalyticsEngine:
         verdicts: list[str] = []
         if port_ann_ret is not None:
             diff_fd = port_ann_ret - fd_rate
-            if diff_fd > 0:
-                verdicts.append(f"Beating Bank Fixed Deposit by {diff_fd:+.1%} per year.")
-            else:
-                verdicts.append(f"Trailing Bank Fixed Deposit by {diff_fd:+.1%} per year.")
+            sign_fd = "+" if diff_fd >= 0 else ""
+            verdicts.append(f"Annualized return vs Bank FD (7.0%): {sign_fd}{diff_fd:.1%}")
 
             if nifty_ann_ret is not None:
                 diff_nifty = port_ann_ret - nifty_ann_ret
-                if diff_nifty > 0:
-                    verdicts.append(f"Outperforming Nifty 50 by {diff_nifty:+.1%} per year.")
-                else:
-                    verdicts.append(f"Trailing Nifty 50 by {diff_nifty:+.1%} per year.")
+                sign_nifty = "+" if diff_nifty >= 0 else ""
+                verdicts.append(f"Annualized return vs Nifty 50: {sign_nifty}{diff_nifty:.1%}")
 
             if gold_ann_ret is not None:
                 diff_gold = port_ann_ret - gold_ann_ret
-                if diff_gold > 0:
-                    verdicts.append(f"Outperforming Gold ETF by {diff_gold:+.1%} per year.")
-                else:
-                    verdicts.append(f"Trailing Gold ETF by {diff_gold:+.1%} per year.")
+                sign_gold = "+" if diff_gold >= 0 else ""
+                verdicts.append(f"Annualized return vs Gold ETF: {sign_gold}{diff_gold:.1%}")
 
         benchmark_comparison = {
             "portfolio": {

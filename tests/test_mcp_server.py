@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sqlite3
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -224,6 +225,95 @@ def test_mcp_feedback_tools(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     bug_only = summary_tool.fn(category="bug")
     assert len(bug_only["recent_entries"]) == 1
     assert bug_only["recent_entries"][0]["category"] == "bug"
+
+
+def test_mcp_record_portfolio_exit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    db_file = tmp_path / "mcp_portfolio_exit.sqlite3"
+    monkeypatch.setenv("FEEDBACK_DB_PATH", str(db_file))
+
+    # Initialize minimal schema
+    with sqlite3.connect(db_file) as conn:
+        conn.execute(
+            """CREATE TABLE portfolios (
+                id TEXT PRIMARY KEY,
+                name TEXT,
+                currency TEXT,
+                created_at TEXT
+            )"""
+        )
+        conn.execute(
+            """CREATE TABLE lots (
+                id TEXT PRIMARY KEY,
+                portfolio_id TEXT,
+                symbol TEXT,
+                entry_date TEXT,
+                quantity TEXT,
+                entry_price TEXT,
+                fees TEXT,
+                note TEXT,
+                asset_name TEXT
+            )"""
+        )
+        conn.execute(
+            """CREATE TABLE sales (
+                id TEXT PRIMARY KEY,
+                portfolio_id TEXT,
+                symbol TEXT,
+                sold_at TEXT,
+                quantity TEXT,
+                sale_price TEXT,
+                fees TEXT,
+                note TEXT,
+                created_at TEXT,
+                updated_at TEXT
+            )"""
+        )
+        conn.execute(
+            """CREATE TABLE market_bars (
+                symbol TEXT,
+                date TEXT,
+                close REAL
+            )"""
+        )
+        conn.execute(
+            "INSERT INTO portfolios VALUES ('p-test-1', 'Test Portfolio', 'INR', '2026-01-01T00:00:00Z')"
+        )
+        conn.execute(
+            "INSERT INTO lots VALUES ('l-1', 'p-test-1', 'TESTSYM.NS', '2026-01-10', '10.0', '100.0', '0.0', 'Initial lot', 'Test Asset')"
+        )
+        conn.commit()
+
+    server = create_server()
+    exit_tool = server._tool_manager.get_tool("record_portfolio_exit")
+    context_tool = server._tool_manager.get_tool("get_portfolio_position_context")
+
+    # Initial context: 10 units open
+    ctx_before = context_tool.fn(symbol="TESTSYM.NS", portfolio_id="p-test-1")
+    assert ctx_before["total_open_quantity"] == 10.0
+
+    # Record exit of 4 units @ 125.0
+    res = exit_tool.fn(
+        symbol="TESTSYM.NS",
+        quantity=4.0,
+        sale_price=125.0,
+        portfolio_id="p-test-1",
+        note="Partial profit target reached",
+    )
+
+    assert res["status"] == "recorded"
+    assert res["quantity_sold"] == 4.0
+    assert res["sale_price"] == 125.0
+    assert res["gross_proceeds"] == 500.0
+    assert res["blended_entry_cost"] == 100.0
+    assert res["realized_pnl"] == 100.0
+    assert res["realized_pnl_percent"] == 25.0
+    assert res["remaining_open_quantity"] == 6.0
+
+    # Verify context after exit
+    ctx_after = context_tool.fn(symbol="TESTSYM.NS", portfolio_id="p-test-1")
+    assert ctx_after["total_open_quantity"] == 6.0
+    assert len(ctx_after["sales"]) == 1
+
 
 
 

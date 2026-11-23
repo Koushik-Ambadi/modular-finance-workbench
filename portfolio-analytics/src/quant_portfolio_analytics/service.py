@@ -185,15 +185,36 @@ class PortfolioAnalyticsService:
         holding_symbols = {lot.symbol for lot in detail.lots}
         gold_symbol = "GOLDBEES.NS"
         symbols = sorted(holding_symbols | {detail.benchmark_symbol, gold_symbol})
+
+        # Determine remaining quantity and exit dates to avoid requesting future bars for closed holdings
+        symbol_remaining: dict[str, Decimal] = {}
+        for lot in detail.lots:
+            symbol_remaining[lot.symbol] = symbol_remaining.get(lot.symbol, Decimal("0")) + lot.quantity
+        for sale in detail.sales:
+            symbol_remaining[sale.symbol] = symbol_remaining.get(sale.symbol, Decimal("0")) - sale.quantity
+
+        last_sale_dates: dict[str, date] = {}
+        for sale in detail.sales:
+            sold_date = sale.sold_at.date() if hasattr(sale.sold_at, "date") else sale.sold_at
+            if sale.symbol not in last_sale_dates or sold_date > last_sale_dates[sale.symbol]:
+                last_sale_dates[sale.symbol] = sold_date
+
         loaded_results = {}
         data_errors: dict[str, str] = {}
         with ThreadPoolExecutor(max_workers=min(4, len(symbols))) as executor:
-            pending = {
-                executor.submit(
-                    self.market_data.ensure, symbol, start, today, force=force_refresh
-                ): symbol
-                for symbol in symbols
-            }
+            pending = {}
+            for symbol in symbols:
+                is_open = symbol_remaining.get(symbol, Decimal("0")) > Decimal("1e-9")
+                req_end = (
+                    today
+                    if (is_open or symbol in {detail.benchmark_symbol, gold_symbol})
+                    else last_sale_dates.get(symbol, today)
+                )
+                pending[
+                    executor.submit(
+                        self.market_data.ensure, symbol, start, req_end, force=force_refresh
+                    )
+                ] = symbol
             for future in as_completed(pending):
                 symbol = pending[future]
                 try:

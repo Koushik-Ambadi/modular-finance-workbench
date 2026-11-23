@@ -55,203 +55,256 @@
 
       <!-- Single Portfolio View Container -->
       <div id="singlePortfolioView">
-        <section id="summaryCards" class="summary-grid" aria-label="Portfolio summary"></section>
+        <!-- View Navigation Tabs -->
+        <nav class="view-tabs-nav" id="portfolioViewTabs" role="tablist" aria-label="Portfolio sections">
+          <button type="button" class="view-tab-btn active" data-tab-target="overview">
+            <span class="tab-icon">📊</span> Overview
+          </button>
+          <button type="button" class="view-tab-btn" data-tab-target="holdings">
+            <span class="tab-icon">💼</span> Holdings &amp; Positions (<span id="tabHoldingsCount">0</span>)
+          </button>
+          <button type="button" class="view-tab-btn" data-tab-target="income">
+            <span class="tab-icon">💰</span> Income &amp; Charges
+          </button>
+          <button type="button" class="view-tab-btn" data-tab-target="activity">
+            <span class="tab-icon">📜</span> Capital Activity &amp; Ledger
+          </button>
+          <button type="button" class="view-tab-btn" data-tab-target="provenance">
+            <span class="tab-icon">🔍</span> Data Provenance
+          </button>
+        </nav>
 
-        <!-- Benchmark Comparison Scorecard -->
-        <section class="panel benchmark-panel">
-          <div class="panel-header">
-            <div>
-              <span class="eyebrow">Benchmark performance comparison</span>
-              <h2>Your portfolio vs market, gold &amp; fixed deposit</h2>
-            </div>
-            <div class="legend">
-              <span class="legend-item"><i class="dot portfolio-dot"></i> Portfolio</span>
-              <span class="legend-item"><i class="dot benchmark-dot"></i> Nifty 50</span>
-              <span class="legend-item"><i class="dot gold-dot"></i> Gold ETF</span>
-              <span class="legend-item"><i class="dot fd-dot"></i> Bank FD (7% p.a.)</span>
-            </div>
-          </div>
-          <div id="benchmarkCards" class="benchmark-grid"></div>
-          <div id="performanceChart" class="chart" aria-label="Cumulative performance chart"></div>
-          <div id="benchmarkVerdicts" class="benchmark-verdicts"></div>
-        </section>
+        <!-- Tab 1: Overview -->
+        <div id="tabOverview" class="portfolio-tab-view" data-tab-content="overview">
+          <section id="summaryCards" class="summary-grid" aria-label="Portfolio summary"></section>
 
-        <div class="two-column">
-          <section class="panel">
+          <!-- Benchmark Comparison Scorecard -->
+          <section class="panel benchmark-panel">
             <div class="panel-header">
-              <div><span class="eyebrow">Explainable outputs</span><h2>Metric ledger &amp; plain hints</h2></div>
-              <span id="metricCount" class="pill">0 methods</span>
-            </div>
-            <div class="tab-row" role="tablist">
-              <button class="tab active" data-metric-filter="all">All</button>
-              <button class="tab" data-metric-filter="fact">Facts</button>
-              <button class="tab" data-metric-filter="derived">Ratios</button>
-              <button class="tab" data-metric-filter="plain">Plain-English guide</button>
-            </div>
-            <div id="metricLedger" class="metric-ledger"></div>
-          </section>
-
-          <section class="panel">
-            <div class="panel-header">
-              <div><span class="eyebrow">Rule-based / not facts</span><h2>Investigation queue</h2></div>
-              <span class="pill pill-amber">Heuristics</span>
-            </div>
-            <div id="heuristicList" class="heuristic-list"></div>
-          </section>
-        </div>
-
-        <section class="panel">
-          <div class="panel-header">
-            <div>
-              <span class="eyebrow">Current positions</span>
-              <h2>Holdings and performance</h2>
-            </div>
-            <div class="panel-header-actions">
-              <button type="button" id="toggleExitedHoldingsBtn" class="button button-secondary hidden" style="font-size: 11px; padding: 4px 8px;">Show exited positions</button>
-              <label class="sort-selector-label subtle">
-                <span>Sort by:</span>
-                <select id="holdingsSortSelect" aria-label="Sort holdings table">
-                  <option value="weight_desc">Weight (High → Low)</option>
-                  <option value="weight_asc">Weight (Low → High)</option>
-                  <option value="market_value_desc">Market Value (High → Low)</option>
-                  <option value="market_value_asc">Market Value (Low → High)</option>
-                  <option value="unrealized_pnl_desc">Unrealized P&amp;L (High → Low)</option>
-                  <option value="unrealized_pnl_asc">Unrealized P&amp;L (Low → High)</option>
-                  <option value="name_asc">Stock Name (A → Z)</option>
-                  <option value="name_desc">Stock Name (Z → A)</option>
-                  <option value="annualized_return_desc">Annual Return (High → Low)</option>
-                  <option value="annualized_return_asc">Annual Return (Low → High)</option>
-                  <option value="beta_desc">Beta (High → Low)</option>
-                  <option value="beta_asc">Beta (Low → High)</option>
-                  <option value="quantity_desc">Units (High → Low)</option>
-                  <option value="realized_pnl_desc">Realized P&amp;L (High → Low)</option>
-                </select>
-              </label>
-              <button id="addLotButton" class="button button-secondary">+ Add stock / average</button>
-            </div>
-          </div>
-          <div class="table-wrap">
-            <table class="holdings-table">
-              <thead>
-                <tr>
-                  <th class="sortable" data-sort-col="name">Stock <span class="sort-arrow" data-col="name">⇅</span></th>
-                  <th class="number sortable" data-sort-col="quantity">Units <span class="sort-arrow" data-col="quantity">⇅</span></th>
-                  <th class="number sortable" data-sort-col="weight">Weight <span class="sort-arrow" data-col="weight">▼</span></th>
-                  <th class="number sortable" data-sort-col="market_value">Market value <span class="sort-arrow" data-col="market_value">⇅</span></th>
-                  <th class="number sortable" data-sort-col="unrealized_pnl">Unrealized P&amp;L <span class="sort-arrow" data-col="unrealized_pnl">⇅</span></th>
-                  <th class="number sortable" data-sort-col="realized_pnl">Realized P&amp;L <span class="sort-arrow" data-col="realized_pnl">⇅</span></th>
-                  <th class="number sortable" data-sort-col="annualized_return">Ann. return <span class="sort-arrow" data-col="annualized_return">⇅</span></th>
-                  <th class="number sortable" data-sort-col="beta">Beta <span class="sort-arrow" data-col="beta">⇅</span></th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody id="holdingsTable"></tbody>
-            </table>
-          </div>
-        </section>
-
-        <section class="panel" id="stockAnalysisPanel">
-          <div class="panel-header">
-            <div><span class="eyebrow">Individual stock analysis</span><h2 id="stockAnalysisTitle">Select a stock</h2></div>
-            <div id="stockSelector" class="stock-selector" role="tablist"></div>
-          </div>
-          <div id="stockAnalysisSummary" class="stock-summary"></div>
-          <div id="stockMetricLedger" class="metric-ledger stock-metrics"></div>
-        </section>
-
-        <section class="panel realized-panel">
-          <div class="panel-header">
-            <div><span class="eyebrow">Closed units / FIFO</span><h2>Realized P&amp;L</h2></div>
-            <div class="period-controls">
-              <select id="realizedPeriod" aria-label="Realized profit period">
-                <option value="all">All time</option>
-                <option value="quarter">Current quarter</option>
-                <option value="fiscal_year">Current FY</option>
-                <option value="custom">Custom dates</option>
-              </select>
-              <div id="customPeriod" class="custom-period hidden">
-                <input id="realizedStart" placeholder="DD/MM/YYYY" inputmode="numeric" aria-label="Realized period start">
-                <span>to</span>
-                <input id="realizedEnd" placeholder="DD/MM/YYYY" inputmode="numeric" aria-label="Realized period end">
-                <button id="applyRealizedPeriod" class="button button-secondary" type="button">Apply</button>
+              <div>
+                <span class="eyebrow">Benchmark performance comparison</span>
+                <h2>Performance relative to market, gold &amp; fixed deposit</h2>
+              </div>
+              <div class="legend">
+                <span class="legend-item"><i class="dot portfolio-dot"></i> Portfolio</span>
+                <span class="legend-item"><i class="dot benchmark-dot"></i> Nifty 50</span>
+                <span class="legend-item"><i class="dot gold-dot"></i> Gold ETF</span>
+                <span class="legend-item"><i class="dot fd-dot"></i> Bank FD (7% p.a.)</span>
               </div>
             </div>
-          </div>
-          <div id="realizedSummary" class="realized-summary"></div>
-        </section>
-
-        <div class="two-column lower-grid">
-          <section class="panel">
-            <div class="panel-header"><div><span class="eyebrow">Capital entries</span><h2>Dated lots</h2></div><span id="lotCount" class="pill">0 lots</span></div>
-            <div id="lotsTable" class="lot-list"></div>
+            <div id="benchmarkCards" class="benchmark-grid"></div>
+            <div id="performanceChart" class="chart" aria-label="Cumulative performance chart"></div>
+            <div id="benchmarkVerdicts" class="benchmark-verdicts"></div>
           </section>
+
+          <div class="two-column">
+            <section class="panel">
+              <div class="panel-header">
+                <div><span class="eyebrow">Quantitative metrics</span><h2>Returns, risk &amp; distribution</h2></div>
+                <span id="metricCount" class="pill">0 methods</span>
+              </div>
+              <div class="tab-row" role="tablist">
+                <button class="tab active" data-metric-filter="all">All</button>
+                <button class="tab" data-metric-filter="fact">Facts</button>
+                <button class="tab" data-metric-filter="derived">Ratios</button>
+                <button class="tab" data-metric-filter="plain">Plain-English guide</button>
+              </div>
+              <div id="metricLedger" class="metric-ledger"></div>
+            </section>
+
+            <section class="panel">
+              <div class="panel-header">
+                <div><span class="eyebrow">Rule-based boundaries</span><h2>Threshold notifications &amp; triggers</h2></div>
+                <span class="pill pill-amber">Heuristics</span>
+              </div>
+              <div id="heuristicList" class="heuristic-list"></div>
+            </section>
+          </div>
+        </div>
+
+        <!-- Tab 2: Holdings & Positions -->
+        <div id="tabHoldings" class="portfolio-tab-view hidden" data-tab-content="holdings">
           <section class="panel">
-            <div class="panel-header"><div><span class="eyebrow">Sale events</span><h2>Realized ledger</h2></div><span id="saleCount" class="pill">0 sales</span></div>
-            <div id="salesTable" class="lot-list"></div>
+            <div class="panel-header">
+              <div>
+                <span class="eyebrow">Current portfolio allocation</span>
+                <h2>Holdings and performance</h2>
+              </div>
+              <div class="panel-header-actions">
+                <button type="button" id="toggleExitedHoldingsBtn" class="button button-secondary hidden" style="font-size: 11px; padding: 4px 8px;">Show exited positions</button>
+                <label class="sort-selector-label subtle">
+                  <span>Sort by:</span>
+                  <select id="holdingsSortSelect" aria-label="Sort holdings table">
+                    <option value="weight_desc">Weight (High → Low)</option>
+                    <option value="weight_asc">Weight (Low → High)</option>
+                    <option value="market_value_desc">Market Value (High → Low)</option>
+                    <option value="market_value_asc">Market Value (Low → High)</option>
+                    <option value="unrealized_pnl_desc">Unrealized P&amp;L (High → Low)</option>
+                    <option value="unrealized_pnl_asc">Unrealized P&amp;L (Low → High)</option>
+                    <option value="name_asc">Stock Name (A → Z)</option>
+                    <option value="name_desc">Stock Name (Z → A)</option>
+                    <option value="annualized_return_desc">Annual Return (High → Low)</option>
+                    <option value="annualized_return_asc">Annual Return (Low → High)</option>
+                    <option value="beta_desc">Beta (High → Low)</option>
+                    <option value="beta_asc">Beta (Low → High)</option>
+                    <option value="quantity_desc">Units (High → Low)</option>
+                    <option value="realized_pnl_desc">Realized P&amp;L (High → Low)</option>
+                  </select>
+                </label>
+                <button id="addLotButton" class="button button-secondary">+ Add stock / average</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="holdings-table">
+                <thead>
+                  <tr>
+                    <th class="sortable" data-sort-col="name">Stock <span class="sort-arrow" data-col="name">⇅</span></th>
+                    <th class="number sortable" data-sort-col="quantity">Units <span class="sort-arrow" data-col="quantity">⇅</span></th>
+                    <th class="number sortable" data-sort-col="weight">Weight <span class="sort-arrow" data-col="weight">▼</span></th>
+                    <th class="number sortable" data-sort-col="market_value">Market value <span class="sort-arrow" data-col="market_value">⇅</span></th>
+                    <th class="number sortable" data-sort-col="unrealized_pnl">Unrealized P&amp;L <span class="sort-arrow" data-col="unrealized_pnl">⇅</span></th>
+                    <th class="number sortable" data-sort-col="realized_pnl">Realized P&amp;L <span class="sort-arrow" data-col="realized_pnl">⇅</span></th>
+                    <th class="number sortable" data-sort-col="annualized_return">Ann. return <span class="sort-arrow" data-col="annualized_return">⇅</span></th>
+                    <th class="number sortable" data-sort-col="beta">Beta <span class="sort-arrow" data-col="beta">⇅</span></th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="holdingsTable"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- Individual Stock Analysis Panel -->
+          <section class="panel" id="stockAnalysisPanel">
+            <div class="panel-header">
+              <div><span class="eyebrow">Individual stock analysis</span><h2 id="stockAnalysisTitle">Select a stock</h2></div>
+              <div class="panel-header-actions">
+                <select id="stockSelectorDropdown" class="stock-dropdown" aria-label="Select stock to inspect"></select>
+                <div id="stockSelector" class="stock-selector hidden" role="tablist"></div>
+              </div>
+            </div>
+            <div id="stockAnalysisSummary" class="stock-summary"></div>
+            <div id="stockMetricLedger" class="metric-ledger stock-metrics"></div>
           </section>
         </div>
 
-        <!-- Charges & Fees Panel -->
-        <section class="panel" id="chargesPanel">
-          <div class="panel-header">
-            <div>
-              <span class="eyebrow">Transaction costs &amp; levies</span>
-              <h2>Brokerage &amp; Regulatory Charges</h2>
+        <!-- Tab 3: Income & Costs -->
+        <div id="tabIncome" class="portfolio-tab-view hidden" data-tab-content="income">
+          <!-- Dividends Panel -->
+          <section class="panel" id="dividendsPanel">
+            <div class="panel-header">
+              <div>
+                <span class="eyebrow">Cash distributions</span>
+                <h2>Dividend Income &amp; Yields</h2>
+              </div>
+              <div class="panel-header-actions">
+                <span id="dividendsHeaderTotal" class="pill pill-green">Total: ₹0.00</span>
+                <button id="addDividendButton" class="button button-secondary">+ Record Dividend</button>
+              </div>
             </div>
-            <span id="chargesHeaderTotal" class="pill pill-muted">Total: ₹0.00</span>
-          </div>
-          <div id="chargesSummaryCards" class="charges-summary-grid"></div>
-          <div class="table-wrap">
-            <table class="holdings-table">
-              <thead>
-                <tr>
-                  <th>Charge Category</th>
-                  <th class="number">Amount</th>
-                  <th>Description</th>
-                  <th>Period</th>
-                </tr>
-              </thead>
-              <tbody id="chargesTableBody"></tbody>
-            </table>
-          </div>
-        </section>
+            <div class="table-wrap">
+              <table class="holdings-table">
+                <thead>
+                  <tr>
+                    <th>Ex-Date</th>
+                    <th>Stock</th>
+                    <th>Company Name</th>
+                    <th class="number">Shares</th>
+                    <th class="number">Div / Share</th>
+                    <th class="number">Net Payout</th>
+                    <th>Note</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="dividendsTableBody"></tbody>
+              </table>
+            </div>
+          </section>
 
-        <!-- Dividends Panel -->
-        <section class="panel" id="dividendsPanel">
-          <div class="panel-header">
-            <div>
-              <span class="eyebrow">Cash distributions</span>
-              <h2>Dividend Income &amp; Yields</h2>
+          <!-- Charges & Fees Panel -->
+          <section class="panel" id="chargesPanel">
+            <div class="panel-header">
+              <div>
+                <span class="eyebrow">Transaction costs &amp; levies</span>
+                <h2>Brokerage &amp; Regulatory Charges</h2>
+              </div>
+              <span id="chargesHeaderTotal" class="pill pill-muted">Total: ₹0.00</span>
             </div>
-            <div class="panel-header-actions">
-              <span id="dividendsHeaderTotal" class="pill pill-green">Total: ₹0.00</span>
-              <button id="addDividendButton" class="button button-secondary">+ Record Dividend</button>
+            <div id="chargesSummaryCards" class="charges-summary-grid"></div>
+            <div class="table-wrap">
+              <table class="holdings-table">
+                <thead>
+                  <tr>
+                    <th>Charge Category</th>
+                    <th class="number">Amount</th>
+                    <th>Description</th>
+                    <th>Period</th>
+                  </tr>
+                </thead>
+                <tbody id="chargesTableBody"></tbody>
+              </table>
             </div>
-          </div>
-          <div class="table-wrap">
-            <table class="holdings-table">
-              <thead>
-                <tr>
-                  <th>Ex-Date</th>
-                  <th>Stock</th>
-                  <th>Company Name</th>
-                  <th class="number">Shares</th>
-                  <th class="number">Div / Share</th>
-                  <th class="number">Net Payout</th>
-                  <th>Note</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody id="dividendsTableBody"></tbody>
-            </table>
-          </div>
-        </section>
+          </section>
+        </div>
 
-        <section class="panel">
-          <div class="panel-header"><div><span class="eyebrow">Traceability</span><h2>Market-data provenance</h2></div></div>
-          <div id="provenanceList" class="provenance-list"></div>
-          <div id="warningList" class="warning-list"></div>
-        </section>
+        <!-- Tab 4: Capital Activity & Ledger -->
+        <div id="tabActivity" class="portfolio-tab-view hidden" data-tab-content="activity">
+          <section class="panel realized-panel">
+            <div class="panel-header">
+              <div><span class="eyebrow">Closed units / FIFO</span><h2>Realized P&amp;L</h2></div>
+              <div class="period-controls">
+                <select id="realizedPeriod" aria-label="Realized profit period">
+                  <option value="all">All time</option>
+                  <option value="quarter">Current quarter</option>
+                  <option value="fiscal_year">Current FY</option>
+                  <option value="custom">Custom dates</option>
+                </select>
+                <div id="customPeriod" class="custom-period hidden">
+                  <input id="realizedStart" placeholder="DD/MM/YYYY" inputmode="numeric" aria-label="Realized period start">
+                  <span>to</span>
+                  <input id="realizedEnd" placeholder="DD/MM/YYYY" inputmode="numeric" aria-label="Realized period end">
+                  <button id="applyRealizedPeriod" class="button button-secondary" type="button">Apply</button>
+                </div>
+              </div>
+            </div>
+            <div id="realizedSummary" class="realized-summary"></div>
+          </section>
+
+          <div class="two-column lower-grid">
+            <section class="panel">
+              <div class="panel-header">
+                <div><span class="eyebrow">Capital entries</span><h2>Dated lots</h2></div>
+                <span id="lotCount" class="pill">0 lots</span>
+              </div>
+              <div class="search-filter-row">
+                <input id="lotSearchInput" class="filter-input" placeholder="🔍 Search buys by company or ticker…" aria-label="Search buys">
+              </div>
+              <div id="lotsTable" class="lot-list"></div>
+              <div id="lotsPagination" class="pagination-bar"></div>
+            </section>
+
+            <section class="panel">
+              <div class="panel-header">
+                <div><span class="eyebrow">Sale events</span><h2>Realized ledger</h2></div>
+                <span id="saleCount" class="pill">0 sales</span>
+              </div>
+              <div class="search-filter-row">
+                <input id="saleSearchInput" class="filter-input" placeholder="🔍 Search sales by company or ticker…" aria-label="Search sales">
+              </div>
+              <div id="salesTable" class="lot-list"></div>
+              <div id="salesPagination" class="pagination-bar"></div>
+            </section>
+          </div>
+        </div>
+
+        <!-- Tab 5: Data Provenance -->
+        <div id="tabProvenance" class="portfolio-tab-view hidden" data-tab-content="provenance">
+          <section class="panel">
+            <div class="panel-header"><div><span class="eyebrow">Traceability</span><h2>Market-data provenance &amp; cache status</h2></div></div>
+            <div id="provenanceList" class="provenance-list"></div>
+            <div id="warningList" class="warning-list"></div>
+          </section>
+        </div>
       </div>
 
       <!-- Consolidated / Inter-Portfolio View Container -->

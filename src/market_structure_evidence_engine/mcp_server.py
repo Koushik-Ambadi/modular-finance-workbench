@@ -1085,6 +1085,104 @@ Evaluation Checklist:
         }
 
     @server.tool()
+    def record_portfolio_exit(
+        symbol: str,
+        quantity: float,
+        sale_price: float,
+        sold_at: str | None = None,
+        fees: float = 0.0,
+        portfolio_id: str | None = None,
+        note: str = "",
+    ) -> dict[str, object]:
+        """Record an executed sale / position exit into the portfolio ledger.
+
+        Parameters:
+        - symbol: Instrument identifier (e.g. 'BANKBEES.NS', 'HDFCBANK.NS').
+        - quantity: Number of units sold.
+        - sale_price: Unit sale / execution price.
+        - sold_at: Optional ISO timestamp of the execution (defaults to current UTC time).
+        - fees: Transaction fees or brokerage incurred (defaults to 0.0).
+        - portfolio_id: Optional specific portfolio ID. If omitted, uses the active default portfolio.
+        - note: Execution note detailing trigger condition, execution timestamp, and rationale.
+
+        Returns:
+        Structured record confirming sale ID, symbol, executed quantity, sale price, gross proceeds, and updated open quantity.
+        """
+        norm_sym = symbol.strip().upper()
+        now_iso = datetime.now(timezone.utc).isoformat()
+        exec_time = sold_at.strip() if sold_at else now_iso
+        sale_id = str(uuid4())
+
+        with _open_feedback_db() as conn:
+            target_pid = portfolio_id
+            if not target_pid:
+                port_row = conn.execute("SELECT id FROM portfolios ORDER BY created_at ASC LIMIT 1").fetchone()
+                if not port_row:
+                    raise ValueError("No portfolio exists in the database to record sale.")
+                target_pid = port_row["id"]
+
+            lot_sum = conn.execute(
+                "SELECT SUM(CAST(quantity AS REAL)), SUM(CAST(quantity AS REAL) * CAST(entry_price AS REAL)) FROM lots WHERE portfolio_id = ? AND symbol = ?",
+                (target_pid, norm_sym),
+            ).fetchone()
+            total_bought_qty = float(lot_sum[0] or 0.0)
+            total_cost_basis = float(lot_sum[1] or 0.0)
+
+            sale_sum = conn.execute(
+                "SELECT SUM(CAST(quantity AS REAL)) FROM sales WHERE portfolio_id = ? AND symbol = ?",
+                (target_pid, norm_sym),
+            ).fetchone()
+            prior_sold_qty = float(sale_sum[0] or 0.0)
+
+            available_qty = max(0.0, total_bought_qty - prior_sold_qty)
+            if quantity > available_qty + 1e-4:
+                raise ValueError(
+                    f"Requested sale quantity {quantity} exceeds available open quantity {available_qty} for {norm_sym}."
+                )
+
+            conn.execute(
+                """INSERT INTO sales
+                (id, portfolio_id, symbol, sold_at, quantity, sale_price, fees, note, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    sale_id,
+                    target_pid,
+                    norm_sym,
+                    exec_time,
+                    str(quantity),
+                    str(sale_price),
+                    str(fees),
+                    note.strip(),
+                    now_iso,
+                    now_iso,
+                ),
+            )
+            conn.commit()
+
+            gross_proceeds = quantity * sale_price
+            avg_entry_price = (total_cost_basis / total_bought_qty) if total_bought_qty > 0 else 0.0
+            realized_cost = quantity * avg_entry_price
+            realized_pnl = gross_proceeds - realized_cost - fees
+            realized_pnl_pct = (realized_pnl / realized_cost * 100.0) if realized_cost > 0 else 0.0
+            remaining_open_qty = max(0.0, available_qty - quantity)
+
+        return {
+            "sale_id": sale_id,
+            "portfolio_id": target_pid,
+            "symbol": norm_sym,
+            "sold_at": exec_time,
+            "quantity_sold": round(quantity, 4),
+            "sale_price": round(sale_price, 2),
+            "gross_proceeds": round(gross_proceeds, 2),
+            "blended_entry_cost": round(avg_entry_price, 2),
+            "realized_pnl": round(realized_pnl, 2),
+            "realized_pnl_percent": round(realized_pnl_pct, 2),
+            "remaining_open_quantity": round(remaining_open_qty, 4),
+            "status": "recorded",
+            "note": note,
+        }
+
+    @server.tool()
     def get_range_extrema_diagnostics(
         symbol: str,
         bars: list[dict[str, Any]] | None = None,

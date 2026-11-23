@@ -24,3 +24,6 @@ portfolio-analytics/data/*.bak
 portfolio-analytics/data/yfinance-cache/
 portfolio-analytics/data/reports/
 
+
+screenshot_*.png
+

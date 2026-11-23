@@ -105,6 +105,7 @@ class CachedMarketDataService:
         self.repository = repository
         self.provider = provider
         self.stale_tolerance_days = stale_tolerance_days
+        self._unfetchable_symbols: set[str] = set()
 
     def ensure(
         self, symbol: str, start: date, end: date, *, force: bool = False
@@ -112,6 +113,13 @@ class CachedMarketDataService:
         if end < start:
             raise ValueError("end must be on or after start")
         symbol = symbol.strip().upper()
+        if force:
+            self._unfetchable_symbols.discard(symbol)
+        elif symbol in self._unfetchable_symbols:
+            coverage = self.repository.coverage(symbol)
+            if coverage is None:
+                raise MarketDataError(f"Market data unavailable for {symbol} (previously unreachable or delisted)")
+
         coverage = self.repository.coverage(symbol)
         ranges: list[tuple[date, date]] = []
         if force or coverage is None:
@@ -131,6 +139,7 @@ class CachedMarketDataService:
                 downloaded = self.provider.download(symbol, range_start, range_end)
             except MarketDataError as exc:
                 if coverage is None:
+                    self._unfetchable_symbols.add(symbol)
                     raise
                 fetch_warnings.append(
                     f"Could not fill {range_start.isoformat()} to {range_end.isoformat()}: {exc}"
