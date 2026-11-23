@@ -196,3 +196,94 @@ def test_multi_benchmark_and_inter_portfolio_analysis(tmp_path: Path) -> None:
         tags = {i["tag"] for i in cons["insights"]}
         assert "Max Annualized Return" in tags
         assert "Overlapping Holdings" in tags
+
+
+def test_closed_positions_history_and_metrics(tmp_path: Path) -> None:
+    app = create_app(
+        Settings(database_path=tmp_path / "closed_positions.sqlite3"),
+        SyntheticMultiProvider(),
+        seed_demo=False,
+    )
+    with TestClient(app) as client:
+        # Create portfolio
+        p = client.post(
+            "/api/portfolios",
+            json={
+                "name": "Trade Portfolio",
+                "group_name": "Active",
+                "benchmark_symbol": "^NSEI",
+                "currency": "INR",
+                "description": "Test portfolio for open and closed positions",
+            },
+        ).json()
+        pid = p["id"]
+
+        # Buy 10 RELIANCE @ 2500
+        client.post(
+            f"/api/portfolios/{pid}/lots",
+            json={
+                "symbol": "RELIANCE.NS",
+                "asset_name": "Reliance Industries",
+                "entry_date": "2024-01-15",
+                "quantity": "10",
+                "entry_price": "2500",
+                "fees": "10",
+            },
+        )
+
+        # Buy 20 ICICIBANK @ 1000
+        client.post(
+            f"/api/portfolios/{pid}/lots",
+            json={
+                "symbol": "ICICIBANK.NS",
+                "asset_name": "ICICI Bank",
+                "entry_date": "2024-01-15",
+                "quantity": "20",
+                "entry_price": "1000",
+                "fees": "5",
+            },
+        )
+
+        # Sell all 20 ICICIBANK @ 1100 on 2024-02-15 (closed position)
+        client.post(
+            f"/api/portfolios/{pid}/sales",
+            json={
+                "symbol": "ICICIBANK.NS",
+                "quantity": "20",
+                "sale_price": "1100",
+                "sold_at": "2024-02-15T10:00:00+05:30",
+                "fees": "10",
+                "note": "Complete exit",
+            },
+        )
+
+        # Fetch analytics
+        ana = client.get(f"/api/portfolios/{pid}/analytics").json()
+
+        # Summary checks: only 1 open symbol, 1 valued symbol
+        summary = ana["summary"]
+        assert summary["symbols"] == 1
+        assert summary["valued_symbols"] == 1
+        # Net realized PnL: proceeds (22000) - cost basis (20000) - lot fees (5) - sale fees (10) = 1985.0
+        assert summary["realized_pnl"] == 1985.0
+
+        # Holdings checks: both RELIANCE and ICICIBANK are in holdings payload
+        holdings = {h["symbol"]: h for h in ana["holdings"]}
+        assert "RELIANCE.NS" in holdings
+        assert "ICICIBANK.NS" in holdings
+
+        # RELIANCE is open: quantity == 10, metrics calculated
+        rel = holdings["RELIANCE.NS"]
+        assert rel["quantity"] == 10.0
+        assert len(rel["metrics"]) > 0
+
+        # ICICIBANK is closed: quantity == 0, metrics MUST BE EMPTY
+        icici = holdings["ICICIBANK.NS"]
+        assert icici["quantity"] == 0.0
+        assert icici["realized_pnl"] == 1985.0
+        assert len(icici["metrics"]) == 0
+
+        # Inter-portfolio analysis holdings count should only count open holdings
+        cons = client.get("/api/consolidated-analytics").json()
+        assert cons["portfolios"][0]["holdings_count"] == 1
+

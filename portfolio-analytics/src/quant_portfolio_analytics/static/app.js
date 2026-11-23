@@ -4,6 +4,7 @@ const state = {
   view: "single", // "single" or "consolidated"
   theme: localStorage.getItem("portfolio_lens_theme") || "light",
   holdingsSort: { column: "weight", direction: "desc" },
+  showExitedHoldings: false,
   consolidatedData: null,
 };
 
@@ -527,7 +528,10 @@ function renderHeuristics() {
 
 // Current Portfolio / Holdings Sorting
 function getSortedHoldings() {
-  const holdings = [...(state.analytics?.holdings || [])];
+  let holdings = [...(state.analytics?.holdings || [])];
+  if (!state.showExitedHoldings) {
+    holdings = holdings.filter(h => Number(h.quantity || 0) > 1e-9);
+  }
   const { column, direction } = state.holdingsSort;
   const multiplier = direction === "asc" ? 1 : -1;
 
@@ -598,6 +602,20 @@ function updateSortArrows() {
 }
 
 function renderHoldings() {
+  const allHoldings = state.analytics?.holdings || [];
+  const closedCount = allHoldings.filter(item => Number(item.quantity || 0) <= 1e-9).length;
+  const toggleBtn = $("#toggleExitedHoldingsBtn");
+  if (toggleBtn) {
+    if (closedCount > 0) {
+      toggleBtn.classList.remove("hidden");
+      toggleBtn.textContent = state.showExitedHoldings
+        ? `Hide exited positions (${closedCount})`
+        : `Show exited positions (${closedCount})`;
+    } else {
+      toggleBtn.classList.add("hidden");
+    }
+  }
+
   const sorted = getSortedHoldings();
   updateSortArrows();
 
@@ -1107,6 +1125,11 @@ $("#holdingsSortSelect").addEventListener("change", event => {
   const [col, dir] = event.target.value.split("_");
   state.holdingsSort.column = col;
   state.holdingsSort.direction = dir;
+  renderHoldings();
+});
+
+$("#toggleExitedHoldingsBtn")?.addEventListener("click", () => {
+  state.showExitedHoldings = !state.showExitedHoldings;
   renderHoldings();
 });
 

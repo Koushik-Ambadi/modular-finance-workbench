@@ -303,7 +303,8 @@ class PortfolioAnalyticsService:
             share = val / total_market_value if total_market_value else 0.0
 
             holdings = item.get("holdings", [])
-            top_holding = max(holdings, key=lambda h: float(h.get("weight") or 0.0), default=None)
+            open_holdings = [h for h in holdings if float(h.get("quantity") or 0.0) > 1e-9]
+            top_holding = max(open_holdings, key=lambda h: float(h.get("weight") or 0.0), default=None)
 
             scorecard = {
                 "id": p_obj["id"],
@@ -322,7 +323,7 @@ class PortfolioAnalyticsService:
                 "sharpe_ratio": m_dict.get("sharpe-ratio"),
                 "sortino_ratio": m_dict.get("sortino-ratio"),
                 "beta": m_dict.get("beta"),
-                "holdings_count": len(holdings),
+                "holdings_count": len(open_holdings),
                 "top_holding_name": top_holding.get("asset_name") or top_holding.get("symbol") if top_holding else "None",
                 "top_holding_weight": top_holding.get("weight") if top_holding else 0.0,
             }
