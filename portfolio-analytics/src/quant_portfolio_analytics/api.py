@@ -22,6 +22,8 @@ from .domain import (
     AlertSeverity,
     AlertStatus,
     AlertUpdate,
+    Dividend,
+    DividendCreate,
     Feedback,
     FeedbackCategory,
     FeedbackCreate,
@@ -32,6 +34,8 @@ from .domain import (
     LotCreate,
     LotUpdate,
     Portfolio,
+    PortfolioCharge,
+    PortfolioChargeCreate,
     PortfolioCreate,
     PortfolioDetail,
     PortfolioUpdate,
@@ -208,6 +212,50 @@ def create_app(
     def delete_sale(sale_id: str) -> Response:
         if not service.delete_sale(sale_id):
             raise HTTPException(status_code=404, detail="Sale not found")
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    @application.get("/api/portfolios/{portfolio_id}/dividends", response_model=list[Dividend])
+    def list_dividends(portfolio_id: str) -> list[Dividend]:
+        if service.portfolios.get(portfolio_id) is None:
+            raise HTTPException(status_code=404, detail="Portfolio not found")
+        return service.dividends.list_for_portfolio(portfolio_id)
+
+    @application.post(
+        "/api/portfolios/{portfolio_id}/dividends",
+        response_model=Dividend,
+        status_code=status.HTTP_201_CREATED,
+    )
+    def create_dividend(portfolio_id: str, payload: DividendCreate) -> Dividend:
+        if service.portfolios.get(portfolio_id) is None:
+            raise HTTPException(status_code=404, detail="Portfolio not found")
+        return service.dividends.create(portfolio_id, payload)
+
+    @application.delete("/api/dividends/{dividend_id}", status_code=status.HTTP_204_NO_CONTENT)
+    def delete_dividend(dividend_id: str) -> Response:
+        if not service.dividends.delete(dividend_id):
+            raise HTTPException(status_code=404, detail="Dividend not found")
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    @application.get("/api/portfolios/{portfolio_id}/charges", response_model=list[PortfolioCharge])
+    def list_charges(portfolio_id: str) -> list[PortfolioCharge]:
+        if service.portfolios.get(portfolio_id) is None:
+            raise HTTPException(status_code=404, detail="Portfolio not found")
+        return service.charges.list_for_portfolio(portfolio_id)
+
+    @application.post(
+        "/api/portfolios/{portfolio_id}/charges",
+        response_model=PortfolioCharge,
+        status_code=status.HTTP_201_CREATED,
+    )
+    def create_charge(portfolio_id: str, payload: PortfolioChargeCreate) -> PortfolioCharge:
+        if service.portfolios.get(portfolio_id) is None:
+            raise HTTPException(status_code=404, detail="Portfolio not found")
+        return service.charges.create(portfolio_id, payload)
+
+    @application.delete("/api/charges/{charge_id}", status_code=status.HTTP_204_NO_CONTENT)
+    def delete_charge(charge_id: str) -> Response:
+        if not service.charges.delete(charge_id):
+            raise HTTPException(status_code=404, detail="Charge not found")
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     def run_analysis(

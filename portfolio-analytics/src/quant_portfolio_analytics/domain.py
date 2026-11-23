@@ -59,7 +59,7 @@ class LotCreate(ContractModel):
     asset_name: str = Field(default="", max_length=120)
     entry_date: date
     quantity: Decimal = Field(gt=0, decimal_places=8, max_digits=24)
-    entry_price: Decimal = Field(gt=0, decimal_places=8, max_digits=24)
+    entry_price: Decimal = Field(ge=0, decimal_places=8, max_digits=24)
     fees: Decimal = Field(default=Decimal("0"), ge=0, decimal_places=8, max_digits=24)
     note: str = Field(default="", max_length=2000)
 
@@ -197,4 +197,43 @@ class Alert(AlertCreate):
     triggered_at: datetime | None = None
     last_checked_at: datetime | None = None
     last_evaluated_price: float | None = None
+
+
+class DividendCreate(ContractModel):
+    symbol: str
+    asset_name: str = Field(default="", max_length=120)
+    isin: str = Field(default="", max_length=30)
+    ex_date: date
+    shares: Decimal = Field(gt=0, decimal_places=8, max_digits=24)
+    dividend_per_share: Decimal = Field(ge=0, decimal_places=8, max_digits=24)
+    net_amount: Decimal = Field(ge=0, decimal_places=8, max_digits=24)
+    tax_deducted: Decimal = Field(default=Decimal("0"), ge=0, decimal_places=8, max_digits=24)
+    note: str = Field(default="", max_length=2000)
+
+    @field_validator("symbol")
+    @classmethod
+    def normalize_symbol(cls, value: str) -> str:
+        return _normalized_symbol(value)
+
+
+class Dividend(DividendCreate):
+    id: str
+    portfolio_id: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class PortfolioChargeCreate(ContractModel):
+    category: str = Field(min_length=1, max_length=60)
+    amount: Decimal = Field(ge=0, decimal_places=8, max_digits=24)
+    period_start: date | None = None
+    period_end: date | None = None
+    description: str = Field(default="", max_length=500)
+
+
+class PortfolioCharge(PortfolioChargeCreate):
+    id: str
+    portfolio_id: str
+    created_at: datetime
+    updated_at: datetime
 

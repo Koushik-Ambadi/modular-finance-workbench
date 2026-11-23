@@ -190,6 +190,62 @@
           </section>
         </div>
 
+        <!-- Charges & Fees Panel -->
+        <section class="panel" id="chargesPanel">
+          <div class="panel-header">
+            <div>
+              <span class="eyebrow">Transaction costs &amp; levies</span>
+              <h2>Brokerage &amp; Regulatory Charges</h2>
+            </div>
+            <span id="chargesHeaderTotal" class="pill pill-muted">Total: ₹0.00</span>
+          </div>
+          <div id="chargesSummaryCards" class="charges-summary-grid"></div>
+          <div class="table-wrap">
+            <table class="holdings-table">
+              <thead>
+                <tr>
+                  <th>Charge Category</th>
+                  <th class="number">Amount</th>
+                  <th>Description</th>
+                  <th>Period</th>
+                </tr>
+              </thead>
+              <tbody id="chargesTableBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Dividends Panel -->
+        <section class="panel" id="dividendsPanel">
+          <div class="panel-header">
+            <div>
+              <span class="eyebrow">Cash distributions</span>
+              <h2>Dividend Income &amp; Yields</h2>
+            </div>
+            <div class="panel-header-actions">
+              <span id="dividendsHeaderTotal" class="pill pill-green">Total: ₹0.00</span>
+              <button id="addDividendButton" class="button button-secondary">+ Record Dividend</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="holdings-table">
+              <thead>
+                <tr>
+                  <th>Ex-Date</th>
+                  <th>Stock</th>
+                  <th>Company Name</th>
+                  <th class="number">Shares</th>
+                  <th class="number">Div / Share</th>
+                  <th class="number">Net Payout</th>
+                  <th>Note</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="dividendsTableBody"></tbody>
+            </table>
+          </div>
+        </section>
+
         <section class="panel">
           <div class="panel-header"><div><span class="eyebrow">Traceability</span><h2>Market-data provenance</h2></div></div>
           <div id="provenanceList" class="provenance-list"></div>
@@ -296,6 +352,31 @@
       <label>Sale note<textarea id="saleNote" rows="3" maxlength="2000" placeholder="Reason for exit, what changed, lesson…"></textarea></label>
       <label>Fees<input id="saleFees" type="number" min="0" step="any" value="0" required></label>
       <div class="dialog-actions"><button type="button" id="deleteSaleButton" class="button button-danger hidden">Delete sale</button><span class="spacer"></span><button type="button" class="button button-secondary close-dialog">Cancel</button><button type="submit" class="button button-primary">Save sale</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="dividendDialog">
+    <form id="dividendForm" method="dialog">
+      <div class="dialog-header"><div><span class="eyebrow">Cash distribution</span><h2 id="dividendDialogTitle">Record dividend payout</h2></div><button type="button" class="icon-button close-dialog" aria-label="Close">×</button></div>
+      <input type="hidden" id="dividendId">
+      <div class="form-row">
+        <label>Ticker symbol<input id="dividendSymbol" required placeholder="e.g. NMDC.NS, BEL.NS"></label>
+        <label>Company name<input id="dividendAssetName" placeholder="e.g. NMDC Limited"></label>
+      </div>
+      <div class="form-row">
+        <label>Ex-dividend date<div class="date-entry"><input id="dividendDateText" required placeholder="DD/MM/YYYY" inputmode="numeric"><input id="dividendDatePicker" type="date" aria-label="Choose ex-date"></div></label>
+        <label>ISIN (optional)<input id="dividendIsin" placeholder="e.g. INE584A01023"></label>
+      </div>
+      <div class="form-row">
+        <label>Eligible shares<input id="dividendShares" type="number" min="0.00000001" step="any" required placeholder="e.g. 10"></label>
+        <label>Dividend per share (₹)<input id="dividendPerShare" type="number" min="0" step="any" required placeholder="e.g. 5.75"></label>
+      </div>
+      <div class="form-row">
+        <label>Net payout received (₹)<input id="dividendNetAmount" type="number" min="0" step="any" required placeholder="e.g. 57.50"></label>
+        <label>TDS deducted (₹)<input id="dividendTaxDeducted" type="number" min="0" step="any" value="0"></label>
+      </div>
+      <label>Notes<textarea id="dividendNote" rows="2" maxlength="2000" placeholder="Interim, final, special dividend…"></textarea></label>
+      <div class="dialog-actions"><button type="button" id="deleteDividendButton" class="button button-danger hidden">Delete dividend</button><span class="spacer"></span><button type="button" class="button button-secondary close-dialog">Cancel</button><button type="submit" class="button button-primary">Save dividend</button></div>
     </form>
   </dialog>
 

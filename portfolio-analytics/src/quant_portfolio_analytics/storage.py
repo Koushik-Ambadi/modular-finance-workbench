@@ -19,6 +19,8 @@ from .domain import (
     Alert,
     AlertCreate,
     AlertUpdate,
+    Dividend,
+    DividendCreate,
     Feedback,
     FeedbackCreate,
     FeedbackUpdate,
@@ -26,6 +28,8 @@ from .domain import (
     LotCreate,
     LotUpdate,
     Portfolio,
+    PortfolioCharge,
+    PortfolioChargeCreate,
     PortfolioCreate,
     PortfolioUpdate,
     Sale,
@@ -150,6 +154,38 @@ class Database:
                     ON alerts(symbol, status);
                 CREATE INDEX IF NOT EXISTS idx_alerts_created_at
                     ON alerts(created_at DESC);
+
+                CREATE TABLE IF NOT EXISTS dividends (
+                    id TEXT PRIMARY KEY,
+                    portfolio_id TEXT NOT NULL REFERENCES portfolios(id) ON DELETE CASCADE,
+                    symbol TEXT NOT NULL,
+                    asset_name TEXT NOT NULL DEFAULT '',
+                    isin TEXT NOT NULL DEFAULT '',
+                    ex_date TEXT NOT NULL,
+                    shares TEXT NOT NULL,
+                    dividend_per_share TEXT NOT NULL,
+                    net_amount TEXT NOT NULL,
+                    tax_deducted TEXT NOT NULL DEFAULT '0',
+                    note TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_dividends_portfolio_symbol_date
+                    ON dividends(portfolio_id, symbol, ex_date);
+
+                CREATE TABLE IF NOT EXISTS portfolio_charges (
+                    id TEXT PRIMARY KEY,
+                    portfolio_id TEXT NOT NULL REFERENCES portfolios(id) ON DELETE CASCADE,
+                    category TEXT NOT NULL,
+                    amount TEXT NOT NULL,
+                    period_start TEXT,
+                    period_end TEXT,
+                    description TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_charges_portfolio
+                    ON portfolio_charges(portfolio_id);
                 """
             )
             lot_columns = {
@@ -234,6 +270,27 @@ def _alert_from_row(row: sqlite3.Row) -> Alert:
         except Exception:
             values["metadata"] = {}
     return Alert(**values)
+
+
+def _dividend_from_row(row: sqlite3.Row) -> Dividend:
+    values = dict(row)
+    values["shares"] = Decimal(str(values["shares"]))
+    values["dividend_per_share"] = Decimal(str(values["dividend_per_share"]))
+    values["net_amount"] = Decimal(str(values["net_amount"]))
+    values["tax_deducted"] = Decimal(str(values.get("tax_deducted", "0") or "0"))
+    if isinstance(values["ex_date"], str):
+        values["ex_date"] = date.fromisoformat(values["ex_date"])
+    return Dividend(**values)
+
+
+def _charge_from_row(row: sqlite3.Row) -> PortfolioCharge:
+    values = dict(row)
+    values["amount"] = Decimal(str(values["amount"]))
+    if values.get("period_start") and isinstance(values["period_start"], str):
+        values["period_start"] = date.fromisoformat(values["period_start"])
+    if values.get("period_end") and isinstance(values["period_end"], str):
+        values["period_end"] = date.fromisoformat(values["period_end"])
+    return PortfolioCharge(**values)
 
 
 class PortfolioRepository:
@@ -851,6 +908,107 @@ class AlertRepository:
         with self.database.connect() as connection:
             cursor = connection.execute("DELETE FROM alerts WHERE id = ?", (alert_id,))
         return bool(cursor.rowcount)
+
+
+class DividendRepository:
+    def __init__(self, database: Database) -> None:
+        self.database = database
+
+    def list_for_portfolio(self, portfolio_id: str) -> list[Dividend]:
+        with self.database.connect() as connection:
+            rows = connection.execute(
+                "SELECT * FROM dividends WHERE portfolio_id = ? ORDER BY ex_date DESC, symbol",
+                (portfolio_id,),
+            ).fetchall()
+        return [_dividend_from_row(row) for row in rows]
+
+    def get(self, dividend_id: str) -> Dividend | None:
+        with self.database.connect() as connection:
+            row = connection.execute("SELECT * FROM dividends WHERE id = ?", (dividend_id,)).fetchone()
+        return _dividend_from_row(row) if row else None
+
+    def create(self, portfolio_id: str, payload: DividendCreate) -> Dividend:
+        dividend_id = str(uuid4())
+        now = _utc_now()
+        asset_name = resolve_asset_name(payload.symbol, payload.asset_name)
+        with self.database.connect() as connection:
+            connection.execute(
+                """INSERT INTO dividends
+                (id, portfolio_id, symbol, asset_name, isin, ex_date, shares,
+                 dividend_per_share, net_amount, tax_deducted, note, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    dividend_id,
+                    portfolio_id,
+                    payload.symbol,
+                    asset_name,
+                    payload.isin,
+                    payload.ex_date.isoformat(),
+                    str(payload.shares),
+                    str(payload.dividend_per_share),
+                    str(payload.net_amount),
+                    str(payload.tax_deducted),
+                    payload.note,
+                    now,
+                    now,
+                ),
+            )
+        result = self.get(dividend_id)
+        assert result is not None
+        return result
+
+    def delete(self, dividend_id: str) -> bool:
+        with self.database.connect() as connection:
+            cursor = connection.execute("DELETE FROM dividends WHERE id = ?", (dividend_id,))
+        return bool(cursor.rowcount)
+
+
+class ChargesRepository:
+    def __init__(self, database: Database) -> None:
+        self.database = database
+
+    def list_for_portfolio(self, portfolio_id: str) -> list[PortfolioCharge]:
+        with self.database.connect() as connection:
+            rows = connection.execute(
+                "SELECT * FROM portfolio_charges WHERE portfolio_id = ? ORDER BY category",
+                (portfolio_id,),
+            ).fetchall()
+        return [_charge_from_row(row) for row in rows]
+
+    def get(self, charge_id: str) -> PortfolioCharge | None:
+        with self.database.connect() as connection:
+            row = connection.execute("SELECT * FROM portfolio_charges WHERE id = ?", (charge_id,)).fetchone()
+        return _charge_from_row(row) if row else None
+
+    def create(self, portfolio_id: str, payload: PortfolioChargeCreate) -> PortfolioCharge:
+        charge_id = str(uuid4())
+        now = _utc_now()
+        with self.database.connect() as connection:
+            connection.execute(
+                """INSERT INTO portfolio_charges
+                (id, portfolio_id, category, amount, period_start, period_end, description, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    charge_id,
+                    portfolio_id,
+                    payload.category,
+                    str(payload.amount),
+                    payload.period_start.isoformat() if payload.period_start else None,
+                    payload.period_end.isoformat() if payload.period_end else None,
+                    payload.description,
+                    now,
+                    now,
+                ),
+            )
+        result = self.get(charge_id)
+        assert result is not None
+        return result
+
+    def delete(self, charge_id: str) -> bool:
+        with self.database.connect() as connection:
+            cursor = connection.execute("DELETE FROM portfolio_charges WHERE id = ?", (charge_id,))
+        return bool(cursor.rowcount)
+
 
 
 def seed_dummy_portfolio(portfolios: PortfolioRepository, lots: LotRepository) -> Portfolio:

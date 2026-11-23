@@ -284,7 +284,8 @@ class AnalyticsEngine:
         holding_analytics: list[dict[str, Any]] = []
         for position in positions:
             symbol = position["symbol"]
-            if symbol not in prices:
+            is_open = float(position.get("quantity") or 0.0) > 1e-9
+            if symbol not in prices or not is_open:
                 holding_analytics.append({**position, "metrics": []})
                 continue
             holding_returns = prices[symbol].pct_change(fill_method=None).dropna()

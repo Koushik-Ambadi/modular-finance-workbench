@@ -70,7 +70,7 @@ def build_fifo_ledger(
     cutoff = as_of or date.max
     by_symbol: dict[str, list[_OpenLot]] = {}
     all_symbols = {lot.symbol for lot in lots} | {sale.symbol for sale in sales}
-    for lot in sorted(lots, key=lambda item: (item.entry_date, item.created_at, item.id)):
+    for lot in sorted(lots, key=lambda item: (item.entry_date, item.created_at.isoformat(), item.id)):
         if lot.entry_date > cutoff:
             continue
         quantity = float(lot.quantity)

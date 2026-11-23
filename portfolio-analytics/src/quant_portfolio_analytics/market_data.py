@@ -5,12 +5,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 import pandas as pd
 import yfinance as yf
 
-from .storage import MarketBarRepository
+if TYPE_CHECKING:
+    from .storage import MarketBarRepository
 
 
 class MarketDataError(RuntimeError):

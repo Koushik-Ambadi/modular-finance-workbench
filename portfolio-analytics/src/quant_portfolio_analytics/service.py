@@ -28,7 +28,9 @@ from .domain import (
 from .market_data import CachedMarketDataService, MarketDataError, MarketDataProvider
 from .storage import (
     AlertRepository,
+    ChargesRepository,
     Database,
+    DividendRepository,
     FeedbackRepository,
     LotRepository,
     MarketBarRepository,
@@ -53,6 +55,8 @@ class PortfolioAnalyticsService:
         self.bars = MarketBarRepository(self.database)
         self.feedback = FeedbackRepository(self.database)
         self.alerts = AlertRepository(self.database)
+        self.dividends = DividendRepository(self.database)
+        self.charges = ChargesRepository(self.database)
         self.market_data = CachedMarketDataService(
             self.bars,
             provider,
@@ -214,7 +218,7 @@ class PortfolioAnalyticsService:
                 else self.settings.default_confidence_level
             ),
         )
-        return engine.analyze(
+        analysis = engine.analyze(
             detail,
             detail.lots,
             detail.sales,
@@ -224,6 +228,24 @@ class PortfolioAnalyticsService:
             realized_period_end=period_end,
             realized_period_label=period_label,
         )
+        charges = self.charges.list_for_portfolio(portfolio_id)
+        dividends = self.dividends.list_for_portfolio(portfolio_id)
+        total_charges = sum(float(c.amount) for c in charges)
+        total_dividends = sum(float(d.net_amount) for d in dividends)
+        gross_realized = float(analysis["summary"]["realized_pnl"])
+        analysis["charges"] = {
+            "total": total_charges,
+            "items": [c.model_dump(mode="json") for c in charges],
+        }
+        analysis["dividends"] = {
+            "total": total_dividends,
+            "count": len(dividends),
+            "items": [d.model_dump(mode="json") for d in dividends],
+        }
+        analysis["summary"]["total_charges"] = total_charges
+        analysis["summary"]["total_dividends"] = total_dividends
+        analysis["summary"]["net_realized_pnl"] = gross_realized - total_charges
+        return analysis
 
     def inter_portfolio_analysis(
         self,

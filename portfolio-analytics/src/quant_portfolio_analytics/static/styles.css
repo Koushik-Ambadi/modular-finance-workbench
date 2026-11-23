@@ -386,6 +386,15 @@ input:focus, textarea:focus, select:focus { border-color: var(--teal); box-shado
 .toast.show { opacity: 1; transform: translateY(0); }
 .toast.error { border-color: rgba(220, 38, 38, 0.4); color: var(--red); background: var(--red-soft); }
 
+.charges-summary-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 14px; }
+.charges-summary-grid article { background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+.charges-summary-grid span, .charges-summary-grid strong, .charges-summary-grid small { display: block; }
+.charges-summary-grid span { color: var(--muted); font-size: 9px; text-transform: uppercase; font-weight: 700; }
+.charges-summary-grid strong { font-size: 18px; margin: 6px 0 3px; font-weight: 800; }
+.charges-summary-grid small { color: var(--muted); font-size: 10px; }
+.pill-green { background: rgba(16, 185, 129, 0.15); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.3); }
+.pill-muted { background: var(--surface-2); color: var(--text-dim); border: 1px solid var(--line); }
+
 @media (max-width: 1150px) {
   .summary-grid { grid-template-columns: repeat(3, 1fr); }
   .benchmark-grid { grid-template-columns: repeat(2, 1fr); }

@@ -18,4 +18,9 @@ build/
 *.db
 .runtime/
 .pytest_temp/
+portfolio-analytics/data/*.sqlite3
+portfolio-analytics/data/*.sqlite3-*
+portfolio-analytics/data/*.bak
+portfolio-analytics/data/yfinance-cache/
+portfolio-analytics/data/reports/
 

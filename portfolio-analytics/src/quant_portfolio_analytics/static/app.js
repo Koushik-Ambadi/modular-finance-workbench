@@ -300,8 +300,9 @@ async function loadSelected(force = false) {
     if (generation !== state.loadGeneration || portfolioId !== state.selectedId) return;
     state.analytics = analytics;
 
-    if (!state.selectedSymbol || !analytics.holdings.some(item => item.symbol === state.selectedSymbol)) {
-      state.selectedSymbol = analytics.holdings[0]?.symbol || null;
+    const activeHoldings = (analytics.holdings || []).filter(item => Number(item.quantity) > 1e-9);
+    if (!state.selectedSymbol || !activeHoldings.some(item => item.symbol === state.selectedSymbol)) {
+      state.selectedSymbol = activeHoldings[0]?.symbol || null;
     }
     renderAnalytics();
 
@@ -348,6 +349,9 @@ function renderAnalytics() {
     $("#stockMetricLedger").innerHTML = "";
     $("#stockSelector").innerHTML = "";
     $("#realizedSummary").innerHTML = "";
+    if ($("#chargesSummaryCards")) $("#chargesSummaryCards").innerHTML = "";
+    if ($("#chargesTableBody")) $("#chargesTableBody").innerHTML = "";
+    if ($("#dividendsTableBody")) $("#dividendsTableBody").innerHTML = "";
     return;
   }
   renderSummary();
@@ -360,15 +364,20 @@ function renderAnalytics() {
   renderRealized();
   renderProvenance();
   renderSales();
+  renderCharges();
+  renderDividends();
 }
 
 function renderSummary() {
   const a = state.analytics, m = a.portfolio_metrics;
   const partial = a.summary.partial_valuation;
+  const netRealized = a.summary.net_realized_pnl != null ? a.summary.net_realized_pnl : (a.summary.realized_pnl - (a.summary.total_charges || 0));
   const cards = [
     ["Current market value", currency(a.summary.current_value), `${a.summary.valued_symbols}/${a.summary.symbols} open assets valued`, "", "Market value is the total current worth of all open holdings based on latest daily prices."],
     ["Unrealized profit / loss", currency(a.summary.unrealized_pnl), partial ? `${currency(a.summary.unavailable_cost_basis)} cost awaiting prices` : percent(a.summary.unrealized_pnl_ratio), tone(a.summary.unrealized_pnl), "Total gain or loss on your currently open investments that you haven't sold yet."],
-    ["Booked profit (realized)", currency(a.summary.realized_pnl), `${a.summary.sales} sale event${a.summary.sales === 1 ? "" : "s"} · FIFO`, tone(a.summary.realized_pnl), "Total profit or loss locked in from shares you have already sold (calculated using First-In-First-Out accounting)."],
+    ["Gross booked profit", currency(a.summary.realized_pnl), `${a.summary.sales} sale event${a.summary.sales === 1 ? "" : "s"} · FIFO`, tone(a.summary.realized_pnl), "Total profit or loss locked in from shares you have already sold before deducting charges."],
+    ["Net booked profit", currency(netRealized), `Gross ${currency(a.summary.realized_pnl)} · Levies ${currency(a.summary.total_charges || 0)}`, tone(netRealized), "Net realized trading profit after deducting all brokerages, STT, exchange fees, DP charges, stamp duty, and GST."],
+    ["Dividend income", currency(a.summary.total_dividends || 0), `${a.dividends?.count || 0} dividend payouts credited`, "positive", "Total historical cash dividends paid out directly to your account across your investments."],
     ["Annual growth (CAGR)", percent(metric(m, "annualized-return")), `${m.find(x => x.id === "annualized-return")?.observations || 0} trading days`, tone(metric(m, "annualized-return")), "Compounded annual growth rate. Tells you the average speed your money grew each year."],
     ["Largest drop (drawdown)", percent(metric(m, "maximum-drawdown")), `Current drop: ${percent(metric(m, "current-drawdown"))}`, "negative", "The worst peak-to-trough plunge in your portfolio history. Shows worst-case drop if you invested at the peak."],
     ["Market sensitivity (Beta)", number(metric(m, "beta")), a.benchmark.available ? `1.0 moves with Nifty · R² ${percent(metric(m, "regression-r-squared"))}` : "Benchmark unavailable", "", "How strongly your portfolio moves with the stock market. Less than 1.0 is calmer; more than 1.0 swings more sharply."]
@@ -610,7 +619,7 @@ function renderHoldings() {
         <td class="number ${tone(metric(item.metrics, "annualized-return"))}">${percent(metric(item.metrics, "annualized-return"))}</td>
         <td class="number">${number(metric(item.metrics, "beta"))}</td>
         <td class="holding-actions">
-          <button class="text-button select-stock" data-symbol="${escapeHtml(item.symbol)}">Details</button>
+          ${item.quantity > 0 ? `<button class="text-button select-stock" data-symbol="${escapeHtml(item.symbol)}">Details</button>` : ""}
           ${item.quantity > 0 ? `<button class="text-button sell-holding" data-symbol="${escapeHtml(item.symbol)}" data-name="${escapeHtml(displayName)}">Sell</button>` : ""}
           <button class="text-button remove-symbol" data-symbol="${escapeHtml(item.symbol)}" data-name="${escapeHtml(displayName)}">Remove</button>
         </td>
@@ -620,16 +629,24 @@ function renderHoldings() {
   }).join("");
 }
 
-// Individual Stock Analysis section (Friendly Stock Names only)
+// Individual Stock Analysis section (Friendly Stock Names only, active holdings only)
 function renderStockAnalysis() {
-  const holdings = state.analytics.holdings;
-  if (!holdings.length) return;
-  const selected = holdings.find(item => item.symbol === state.selectedSymbol) || holdings[0];
+  const activeHoldings = (state.analytics?.holdings || []).filter(item => Number(item.quantity) > 1e-9);
+  if (!activeHoldings.length) {
+    $("#stockSelector").innerHTML = "";
+    $("#stockAnalysisTitle").textContent = "No active holdings";
+    $("#stockAnalysisSummary").innerHTML = `
+      <div class="empty-state wide">No open holdings in this portfolio. Exited positions are recorded with their final return in Realized P&L below.</div>
+    `;
+    $("#stockMetricLedger").innerHTML = "";
+    return;
+  }
+  const selected = activeHoldings.find(item => item.symbol === state.selectedSymbol) || activeHoldings[0];
   state.selectedSymbol = selected.symbol;
 
   const displayName = selected.asset_name || selected.symbol;
 
-  $("#stockSelector").innerHTML = holdings.map(item => {
+  $("#stockSelector").innerHTML = activeHoldings.map(item => {
     const name = item.asset_name || item.symbol;
     return `<button class="stock-chip ${item.symbol === selected.symbol ? "active" : ""}" data-stock-symbol="${escapeHtml(item.symbol)}">${escapeHtml(name)}</button>`;
   }).join("");
@@ -728,6 +745,103 @@ function renderProvenance() {
   }).join("");
   $("#warningList").innerHTML = state.analytics.warnings.map(warning => `<div>⚠ ${escapeHtml(warning)}</div>`).join("");
 }
+
+function renderCharges() {
+  const charges = state.analytics?.charges?.items || [];
+  const totalCharges = state.analytics?.charges?.total || 0;
+  const grossRealized = state.analytics?.summary?.realized_pnl || 0;
+  const netRealized = state.analytics?.summary?.net_realized_pnl != null
+    ? state.analytics.summary.net_realized_pnl
+    : grossRealized - totalCharges;
+
+  if ($("#chargesHeaderTotal")) {
+    $("#chargesHeaderTotal").textContent = `Total: ${currency(totalCharges)}`;
+  }
+
+  if ($("#chargesSummaryCards")) {
+    $("#chargesSummaryCards").innerHTML = `
+      <article>
+        <span>Total Charges & Levies</span>
+        <strong class="negative">${currency(totalCharges)}</strong>
+        <small>${charges.length} fee categories recorded</small>
+      </article>
+      <article>
+        <span>Gross Realized P&L</span>
+        <strong class="${tone(grossRealized)}">${currency(grossRealized)}</strong>
+        <small>Before broker & regulatory deductions</small>
+      </article>
+      <article>
+        <span>Net Realized P&L</span>
+        <strong class="${tone(netRealized)}">${currency(netRealized)}</strong>
+        <small>Gross P&L minus Total Charges</small>
+      </article>
+      <article>
+        <span>Cost Drag Ratio</span>
+        <strong class="subtle">${grossRealized > 0 ? percent(totalCharges / grossRealized) : "—"}</strong>
+        <small>Charges as % of gross profit</small>
+      </article>
+    `;
+  }
+
+  if ($("#chargesTableBody")) {
+    $("#chargesTableBody").innerHTML = charges.length
+      ? charges.map(c => `
+        <tr>
+          <td><strong>${escapeHtml(c.category)}</strong></td>
+          <td class="number negative"><strong>${currency(Number(c.amount))}</strong></td>
+          <td>${escapeHtml(c.description || "—")}</td>
+          <td class="subtle">${c.period_start && c.period_end ? `${formatDate(c.period_start)} – ${formatDate(c.period_end)}` : "—"}</td>
+        </tr>
+      `).join("")
+      : '<tr><td colspan="4" class="empty-state">No transaction charges recorded for this portfolio.</td></tr>';
+  }
+}
+
+function renderDividends() {
+  const dividends = state.analytics?.dividends?.items || [];
+  const totalDividends = state.analytics?.dividends?.total || 0;
+
+  if ($("#dividendsHeaderTotal")) {
+    $("#dividendsHeaderTotal").textContent = `Total: ${currency(totalDividends)} (${dividends.length} payouts)`;
+  }
+
+  if ($("#dividendsTableBody")) {
+    $("#dividendsTableBody").innerHTML = dividends.length
+      ? dividends.map(d => `
+        <tr>
+          <td>${formatDate(d.ex_date)}</td>
+          <td><strong>${escapeHtml(d.symbol)}</strong></td>
+          <td>${escapeHtml(d.asset_name || "—")}</td>
+          <td class="number">${number(d.shares, 2)}</td>
+          <td class="number">${currency(Number(d.dividend_per_share))}</td>
+          <td class="number positive"><strong>${currency(Number(d.net_amount))}</strong></td>
+          <td class="subtle">${escapeHtml(d.note || "—")}</td>
+          <td class="holding-actions">
+            <button class="text-button delete-dividend-btn" data-dividend-id="${d.id}" title="Delete dividend record">🗑</button>
+          </td>
+        </tr>
+      `).join("")
+      : '<tr><td colspan="8" class="empty-state">No dividend distributions recorded. Click "+ Record Dividend" to add.</td></tr>';
+  }
+}
+
+function openDividendDialog(dividend = null) {
+  $("#dividendForm").reset();
+  $("#dividendId").value = dividend?.id || "";
+  $("#dividendSymbol").value = dividend?.symbol || "";
+  $("#dividendAssetName").value = dividend?.asset_name || "";
+  $("#dividendIsin").value = dividend?.isin || "";
+  const dateIso = dividend?.ex_date || localDateIso(new Date());
+  setDateInputs("#dividendDateText", "#dividendDatePicker", dateIso);
+  $("#dividendShares").value = dividend?.shares || "";
+  $("#dividendPerShare").value = dividend?.dividend_per_share || "";
+  $("#dividendNetAmount").value = dividend?.net_amount || "";
+  $("#dividendTaxDeducted").value = dividend?.tax_deducted || "0";
+  $("#dividendNote").value = dividend?.note || "";
+  $("#deleteDividendButton").classList.toggle("hidden", !dividend);
+  $("#dividendDialog").showModal();
+}
+
 
 // Consolidated / Inter-Portfolio Analysis View
 async function loadConsolidated() {
@@ -1154,6 +1268,70 @@ $("#holdingsTable").addEventListener("click", async event => {
 
 bindDatePair("#lotDateText", "#lotDatePicker");
 bindDatePair("#saleDateText", "#saleDatePicker");
+bindDatePair("#dividendDateText", "#dividendDatePicker");
+
+$("#addDividendButton")?.addEventListener("click", () => state.detail && openDividendDialog());
+
+$("#dividendForm")?.addEventListener("submit", async event => {
+  event.preventDefault();
+  try {
+    const exDate = parseDateText($("#dividendDateText").value);
+    const payload = {
+      symbol: $("#dividendSymbol").value.trim().toUpperCase(),
+      asset_name: $("#dividendAssetName").value.trim(),
+      isin: $("#dividendIsin").value.trim().toUpperCase(),
+      ex_date: exDate,
+      shares: Number($("#dividendShares").value),
+      dividend_per_share: Number($("#dividendPerShare").value),
+      net_amount: Number($("#dividendNetAmount").value),
+      tax_deducted: Number($("#dividendTaxDeducted").value || 0),
+      note: $("#dividendNote").value.trim(),
+    };
+    const id = $("#dividendId").value;
+    if (id) {
+      await api(`/api/dividends/${id}`, { method: "DELETE" });
+    }
+    await api(`/api/portfolios/${state.selectedId}/dividends`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    $("#dividendDialog").close();
+    toast("Dividend recorded successfully.");
+    await loadSelected();
+  } catch (err) {
+    toast(err.message, true);
+  }
+});
+
+$("#deleteDividendButton")?.addEventListener("click", async () => {
+  const id = $("#dividendId").value;
+  if (!id) return;
+  if (!confirm("Are you sure you want to delete this dividend payout record?")) return;
+  try {
+    await api(`/api/dividends/${id}`, { method: "DELETE" });
+    $("#dividendDialog").close();
+    toast("Dividend record deleted.");
+    await loadSelected();
+  } catch (err) {
+    toast(err.message, true);
+  }
+});
+
+$("#dividendsTableBody")?.addEventListener("click", async event => {
+  const btn = event.target.closest(".delete-dividend-btn");
+  if (!btn) return;
+  const id = btn.dataset.dividendId;
+  if (!id) return;
+  if (!confirm("Delete this dividend payout record?")) return;
+  try {
+    await api(`/api/dividends/${id}`, { method: "DELETE" });
+    toast("Dividend record deleted.");
+    await loadSelected();
+  } catch (err) {
+    toast(err.message, true);
+  }
+});
+
 const todayText = dateTextFromIso(localDateIso(new Date()));
 $("#realizedStart").value = todayText;
 $("#realizedEnd").value = todayText;
