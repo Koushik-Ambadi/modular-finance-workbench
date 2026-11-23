@@ -114,12 +114,18 @@ def _position_facts(
             item.realized_pnl for item in ledger.realized_sales if item.symbol == symbol
         )
         realized_count = sum(1 for item in ledger.realized_sales if item.symbol == symbol)
+        is_ipo = any("IPO ALLOTMENT" in (lot.note or "").upper() for lot in symbol_lots) or any(
+            "IPO LISTING" in (item.note or "").upper()
+            for item in ledger.realized_sales
+            if item.symbol == symbol
+        )
         asset_name = resolve_asset_name(
             symbol, next((lot.asset_name for lot in reversed(symbol_lots) if lot.asset_name), "")
         )
         row: dict[str, Any] = {
             "symbol": symbol,
             "asset_name": asset_name,
+            "is_ipo": is_ipo,
             "status": "unavailable" if symbol not in prices else "open",
             "market_data_error": data_errors.get(symbol),
             "lot_count": len(symbol_lots),
@@ -212,6 +218,85 @@ def _realized_summary(
         "realized_pnl": pnl,
         "realized_pnl_ratio": pnl / cost_basis if cost_basis else None,
         "events": [_serialize_realized_sale(item) for item in reversed(selected)],
+    }
+
+
+def _build_ipo_analytics(
+    lots: list[Lot],
+    sales: list[Sale],
+    ledger: FifoLedger,
+) -> dict[str, Any]:
+    ipo_symbols = set()
+    for lot in lots:
+        if "IPO ALLOTMENT" in (lot.note or "").upper():
+            ipo_symbols.add(lot.symbol)
+    for sale in sales:
+        if "IPO LISTING" in (sale.note or "").upper():
+            ipo_symbols.add(sale.symbol)
+
+    items: list[dict[str, Any]] = []
+    for symbol in sorted(ipo_symbols):
+        sym_lots = [lot for lot in lots if lot.symbol == symbol]
+        sym_sales = [sale for sale in sales if sale.symbol == symbol]
+        realized_sales = [rs for rs in ledger.realized_sales if rs.symbol == symbol]
+
+        quantity = sum(float(lot.quantity) for lot in sym_lots)
+        cost_basis = sum(float(lot.quantity * lot.entry_price + lot.fees) for lot in sym_lots)
+        proceeds = sum(float(sale.quantity * sale.sale_price - sale.fees) for sale in sym_sales)
+        realized_pnl = (
+            sum(rs.realized_pnl for rs in realized_sales)
+            if realized_sales
+            else (proceeds - cost_basis)
+        )
+        realized_pnl_ratio = (realized_pnl / cost_basis) if cost_basis else 0.0
+
+        allotment_date = min((lot.entry_date for lot in sym_lots), default=None)
+        exit_date_dt = max((sale.sold_at for sale in sym_sales), default=None)
+        exit_date = exit_date_dt.date() if hasattr(exit_date_dt, "date") else None
+
+        holding_days = (
+            (exit_date - allotment_date).days if (allotment_date and exit_date) else 0
+        )
+        asset_name = resolve_asset_name(
+            symbol, next((lot.asset_name for lot in reversed(sym_lots) if lot.asset_name), "")
+        )
+        allotment_price = (cost_basis / quantity) if quantity else 0.0
+        exit_price = (proceeds / quantity) if quantity else 0.0
+
+        items.append(
+            {
+                "symbol": symbol,
+                "asset_name": asset_name,
+                "quantity": quantity,
+                "allotment_price": allotment_price,
+                "exit_price": exit_price,
+                "allotment_date": allotment_date.isoformat() if allotment_date else None,
+                "exit_date": exit_date.isoformat() if exit_date else None,
+                "holding_days": holding_days,
+                "cost_basis": cost_basis,
+                "proceeds": proceeds,
+                "realized_pnl": realized_pnl,
+                "realized_pnl_ratio": realized_pnl_ratio,
+            }
+        )
+
+    # Sort descending by allotment date so latest IPO appears first
+    items.sort(key=lambda x: str(x.get("allotment_date") or ""), reverse=True)
+
+    total_cost = sum(item["cost_basis"] for item in items)
+    total_proceeds = sum(item["proceeds"] for item in items)
+    total_pnl = sum(item["realized_pnl"] for item in items)
+    return {
+        "summary": {
+            "count": len(items),
+            "total_cost": total_cost,
+            "total_proceeds": total_proceeds,
+            "realized_pnl": total_pnl,
+            "realized_pnl_ratio": (total_pnl / total_cost) if total_cost else 0.0,
+            "gains_count": sum(1 for item in items if item["realized_pnl"] > 0),
+            "losses_count": sum(1 for item in items if item["realized_pnl"] < 0),
+        },
+        "items": items,
     }
 
 
@@ -514,6 +599,10 @@ class AnalyticsEngine:
             realized_period_end,
             realized_period_label,
         )
+        ipo_analytics = _build_ipo_analytics(lots, sales, ledger)
+        ipo_realized_pnl = ipo_analytics["summary"]["realized_pnl"]
+        secondary_realized_pnl = all_time_realized["realized_pnl"] - ipo_realized_pnl
+
         summary = {
             "current_value": current_value,
             "total_cost_basis": valued_cost,
@@ -524,6 +613,8 @@ class AnalyticsEngine:
             if valued_cost
             else None,
             "realized_pnl": all_time_realized["realized_pnl"],
+            "secondary_realized_pnl": secondary_realized_pnl,
+            "ipo_realized_pnl": ipo_realized_pnl,
             "symbols": sum(1 for row in positions if float(row["quantity"]) > 1e-9),
             "valued_symbols": sum(1 for row in valued_rows if float(row["quantity"]) > 1e-9),
             "unavailable_symbols": len(unavailable_open_rows),
@@ -545,6 +636,7 @@ class AnalyticsEngine:
                 "metrics": benchmark_metrics,
             },
             "holdings": holding_analytics,
+            "ipos": ipo_analytics,
             "realized": {
                 "all_time": all_time_realized,
                 "selected": selected_realized,

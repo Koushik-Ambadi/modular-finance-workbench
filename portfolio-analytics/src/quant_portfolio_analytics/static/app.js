@@ -299,6 +299,9 @@ async function loadSelected(force = false) {
     if (generation !== state.loadGeneration || portfolioId !== state.selectedId) return;
     state.detail = detail;
     state.analytics = null;
+    const estCount = new Set((detail.lots || []).map(l => l.symbol)).size;
+    const countBadge = $("#tabHoldingsCount");
+    if (countBadge && estCount > 0) countBadge.textContent = `(${estCount})`;
     renderHeader();
     renderLots();
     renderSales();
@@ -374,11 +377,12 @@ function renderAnalytics() {
   renderSales();
   renderCharges();
   renderDividends();
+  renderIpos();
   renderProvenance();
 
   const openHoldings = (state.analytics.holdings || []).filter(item => Number(item.quantity) > 1e-9);
   const countBadge = $("#tabHoldingsCount");
-  if (countBadge) countBadge.textContent = openHoldings.length;
+  if (countBadge) countBadge.textContent = openHoldings.length ? `(${openHoldings.length})` : "";
 
   if (state.activePortfolioTab) {
     switchPortfolioTab(state.activePortfolioTab);
@@ -400,6 +404,10 @@ function switchPortfolioTab(targetTab) {
     view.classList.toggle("hidden", view.dataset.tabContent !== state.activePortfolioTab);
   });
 }
+window.switchPortfolioTab = switchPortfolioTab;
+window._onPortfolioTabSwitched = function(targetTab) {
+  state.activePortfolioTab = targetTab;
+};
 
 function renderSummary() {
   const a = state.analytics, m = a.portfolio_metrics;
@@ -408,7 +416,7 @@ function renderSummary() {
   const cards = [
     ["Current market value", currency(a.summary.current_value), `${a.summary.valued_symbols}/${a.summary.symbols} open assets valued`, "", "Market value is the total current worth of all open holdings based on latest daily prices."],
     ["Unrealized profit / loss", currency(a.summary.unrealized_pnl), partial ? `${currency(a.summary.unavailable_cost_basis)} cost awaiting prices` : percent(a.summary.unrealized_pnl_ratio), tone(a.summary.unrealized_pnl), "Total gain or loss on your currently open investments that you haven't sold yet."],
-    ["Gross booked profit", currency(a.summary.realized_pnl), `${a.summary.sales} sale event${a.summary.sales === 1 ? "" : "s"} · FIFO`, tone(a.summary.realized_pnl), "Total profit or loss locked in from shares you have already sold before deducting charges."],
+    ["Gross booked profit", currency(a.summary.realized_pnl), a.summary.ipo_realized_pnl ? `Secondary ${currency(a.summary.secondary_realized_pnl)} · IPOs ${currency(a.summary.ipo_realized_pnl)}` : `${a.summary.sales} sales · FIFO`, tone(a.summary.realized_pnl), "Total profit locked in from executed sales before deducting statutory charges, broken down by regular secondary trades vs IPO listings."],
     ["Net booked profit", currency(netRealized), `Gross ${currency(a.summary.realized_pnl)} · Levies ${currency(a.summary.total_charges || 0)}`, tone(netRealized), "Net realized trading profit after deducting all brokerages, STT, exchange fees, DP charges, stamp duty, and GST."],
     ["Dividend income", currency(a.summary.total_dividends || 0), `${a.dividends?.count || 0} dividend payouts credited`, "positive", "Total historical cash dividends paid out directly to your account across your investments."],
     ["Annual growth (CAGR)", percent(metric(m, "annualized-return")), `${m.find(x => x.id === "annualized-return")?.observations || 0} trading days`, tone(metric(m, "annualized-return")), "Compounded annual growth rate. Tells you the average speed your money grew each year."],
@@ -563,6 +571,8 @@ function renderHeuristics() {
 // Current Portfolio / Holdings Sorting
 function getSortedHoldings() {
   let holdings = [...(state.analytics?.holdings || [])];
+  // Exclude IPO offerings from regular stock holdings
+  holdings = holdings.filter(h => !h.is_ipo);
   if (!state.showExitedHoldings) {
     holdings = holdings.filter(h => Number(h.quantity || 0) > 1e-9);
   }
@@ -636,15 +646,15 @@ function updateSortArrows() {
 }
 
 function renderHoldings() {
-  const allHoldings = state.analytics?.holdings || [];
-  const closedCount = allHoldings.filter(item => Number(item.quantity || 0) <= 1e-9).length;
+  const regularHoldings = (state.analytics?.holdings || []).filter(item => !item.is_ipo);
+  const closedCount = regularHoldings.filter(item => Number(item.quantity || 0) <= 1e-9).length;
   const toggleBtn = $("#toggleExitedHoldingsBtn");
   if (toggleBtn) {
     if (closedCount > 0) {
       toggleBtn.classList.remove("hidden");
       toggleBtn.textContent = state.showExitedHoldings
-        ? `Hide exited positions (${closedCount})`
-        : `Show exited positions (${closedCount})`;
+        ? `Hide exited regular trades (${closedCount})`
+        : `Show exited regular trades (${closedCount})`;
     } else {
       toggleBtn.classList.add("hidden");
     }
@@ -768,16 +778,19 @@ function renderLots() {
   const pageItems = filtered.slice(start, start + pageSize);
 
   $("#lotsTable").innerHTML = pageItems.length
-    ? pageItems.map(lot => `
+    ? pageItems.map(lot => {
+      const isIpo = (lot.note || "").toUpperCase().includes("IPO");
+      return `
       <div class="lot-row">
         <div>
-          <div class="lot-title">${escapeHtml(lot.asset_name || lot.symbol)} · ${number(lot.quantity, 4)} @ ${currency(Number(lot.entry_price))}</div>
+          <div class="lot-title">${escapeHtml(lot.asset_name || lot.symbol)} · ${number(lot.quantity, 4)} @ ${currency(Number(lot.entry_price))}${isIpo ? ' <span class="badge ipo-badge">IPO Allotment</span>' : ''}</div>
           <div class="lot-meta">${formatDate(lot.entry_date)} · fees ${currency(Number(lot.fees))}</div>
           ${lot.note ? `<div class="transaction-note">${escapeHtml(lot.note)}</div>` : ""}
         </div>
         <button class="edit-lot" data-lot-id="${lot.id}">Edit</button>
       </div>
-    `).join("")
+    `;
+    }).join("")
     : `<div class="empty-state">${q ? "No buys match search." : "Add a stock entry to begin."}</div>`;
 
   const pEl = $("#lotsPagination");
@@ -818,10 +831,11 @@ function renderSales() {
     ? pageItems.map(sale => {
       const result = realized.find(item => item.id === sale.id);
       const stockName = result?.asset_name || state.analytics?.holdings?.find(h => h.symbol === sale.symbol)?.asset_name || sale.symbol;
+      const isIpo = (sale.note || "").toUpperCase().includes("IPO");
       return `
         <div class="lot-row">
           <div>
-            <div class="lot-title">${escapeHtml(stockName)} · ${number(sale.quantity, 4)} @ ${currency(Number(sale.sale_price))}</div>
+            <div class="lot-title">${escapeHtml(stockName)} · ${number(sale.quantity, 4)} @ ${currency(Number(sale.sale_price))}${isIpo ? ' <span class="badge ipo-badge">IPO Listing</span>' : ''}</div>
             <div class="lot-meta">${formatDateTime(sale.sold_at)} · fees ${currency(Number(sale.fees))}${result ? ` · FIFO P&L <span class="${tone(result.realized_pnl)}">${currency(result.realized_pnl)}</span>` : ""}</div>
             ${sale.note ? `<div class="transaction-note">${escapeHtml(sale.note)}</div>` : ""}
           </div>
@@ -936,6 +950,60 @@ function renderDividends() {
         </tr>
       `).join("")
       : '<tr><td colspan="8" class="empty-state">No dividend distributions recorded. Click "+ Record Dividend" to add.</td></tr>';
+  }
+}
+
+function renderIpos() {
+  const ipos = state.analytics?.ipos;
+  if (!ipos || !ipos.items || !ipos.items.length) {
+    if ($("#ipoTableBody")) $("#ipoTableBody").innerHTML = '<tr><td colspan="10" class="empty-state">No IPO offerings recorded for this portfolio.</td></tr>';
+    if ($("#ipoSummaryCards")) $("#ipoSummaryCards").innerHTML = "";
+    if ($("#tabIposCount")) $("#tabIposCount").textContent = "";
+    if ($("#ipoEventCountBadge")) $("#ipoEventCountBadge").textContent = "0 IPOs";
+    return;
+  }
+  const s = ipos.summary;
+  if ($("#tabIposCount")) $("#tabIposCount").textContent = `(${s.count})`;
+  if ($("#ipoEventCountBadge")) $("#ipoEventCountBadge").textContent = `${s.count} IPO Allotments (${s.gains_count} Gains · ${s.losses_count} Losses)`;
+
+  if ($("#ipoSummaryCards")) {
+    const cards = [
+      ["Total Allotment Capital", currency(s.total_cost), `${s.count} primary offerings allotted`, "", "Total capital deployed across retail IPO applications."],
+      ["Total Listing Proceeds", currency(s.total_proceeds), "Gross value realized at listing exit", "", "Total amount generated from exiting allotments on the listing session."],
+      ["Realized Listing Gain", currency(s.realized_pnl), `${percent(s.realized_pnl_ratio)} aggregate return on cost`, tone(s.realized_pnl), "Total net profit generated strictly from initial public offering listing gains."],
+      ["Outcome Distribution", `${s.gains_count} Wins / ${s.losses_count} Losses`, `${percent(s.count ? s.gains_count / s.count : 0)} listing win rate`, "positive", "Proportion of allotments exited above vs below allotment issue price."]
+    ];
+
+    $("#ipoSummaryCards").innerHTML = cards.map(([label, value, detail, klass, hintText]) => `
+      <article class="summary-card">
+        <div class="summary-header">
+          <span class="summary-label">${label}</span>
+          <button type="button" class="summary-info-btn" data-hint-text="${escapeHtml(hintText)}" data-hint-title="${escapeHtml(label)}" aria-label="Explain ${label}">ℹ️</button>
+        </div>
+        <div class="summary-value ${klass}">${value}</div>
+        <div class="summary-detail">${detail}</div>
+      </article>
+    `).join("");
+  }
+
+  if ($("#ipoTableBody")) {
+    $("#ipoTableBody").innerHTML = ipos.items.map(item => `
+      <tr>
+        <td class="symbol-cell">
+          <strong>${escapeHtml(item.asset_name)}</strong>
+          <small>${escapeHtml(item.symbol)} · <span class="badge ipo-badge">IPO Allotment</span></small>
+        </td>
+        <td>${formatDate(item.allotment_date)}</td>
+        <td>${formatDate(item.exit_date)} <small class="subtle">(${item.holding_days}d)</small></td>
+        <td class="number">${number(item.quantity, 0)}</td>
+        <td class="number">${currency(item.allotment_price)}</td>
+        <td class="number">${currency(item.exit_price)}</td>
+        <td class="number">${currency(item.cost_basis)}</td>
+        <td class="number">${currency(item.proceeds)}</td>
+        <td class="number ${tone(item.realized_pnl)}"><strong>${currency(item.realized_pnl)}</strong></td>
+        <td class="number ${tone(item.realized_pnl_ratio)}"><strong>${percent(item.realized_pnl_ratio)}</strong></td>
+      </tr>
+    `).join("");
   }
 }
 

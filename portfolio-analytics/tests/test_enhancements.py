@@ -287,3 +287,101 @@ def test_closed_positions_history_and_metrics(tmp_path: Path) -> None:
         cons = client.get("/api/consolidated-analytics").json()
         assert cons["portfolios"][0]["holdings_count"] == 1
 
+
+def test_ipo_analytics_segregation(tmp_path: Path) -> None:
+    app = create_app(
+        Settings(database_path=tmp_path / "ipo_test.sqlite3"),
+        SyntheticMultiProvider(),
+        seed_demo=False,
+    )
+    with TestClient(app) as client:
+        p = client.post(
+            "/api/portfolios",
+            json={
+                "name": "Mixed Portfolio",
+                "group_name": "Personal",
+                "benchmark_symbol": "^NSEI",
+                "currency": "INR",
+                "description": "Portfolio with secondary trades and IPO offerings",
+            },
+        ).json()
+        pid = p["id"]
+
+        # Regular secondary trade: buy and sell 10 RELIANCE @ 2500 -> 2600 (pnl = 1000 - 15 = 985)
+        client.post(
+            f"/api/portfolios/{pid}/lots",
+            json={
+                "symbol": "RELIANCE.NS",
+                "asset_name": "Reliance Industries",
+                "entry_date": "2024-01-15",
+                "quantity": "10",
+                "entry_price": "2500",
+                "fees": "10",
+                "note": "Regular secondary trade",
+            },
+        )
+        client.post(
+            f"/api/portfolios/{pid}/sales",
+            json={
+                "symbol": "RELIANCE.NS",
+                "quantity": "10",
+                "sale_price": "2600",
+                "sold_at": "2024-02-15T10:00:00+05:30",
+                "fees": "5",
+                "note": "Regular exit",
+            },
+        )
+
+        # IPO allotment & listing: buy 19 UNIMECH @ 785 on 2024-12-30, sell 19 @ 1434.8 on 2024-12-31
+        client.post(
+            f"/api/portfolios/{pid}/lots",
+            json={
+                "symbol": "UNIMECH.NS",
+                "asset_name": "Unimech Aerospace",
+                "entry_date": "2024-12-30",
+                "quantity": "19",
+                "entry_price": "785",
+                "fees": "0",
+                "note": "IPO Allotment: Unimech Aerospace",
+            },
+        )
+        client.post(
+            f"/api/portfolios/{pid}/sales",
+            json={
+                "symbol": "UNIMECH.NS",
+                "quantity": "19",
+                "sale_price": "1434.8",
+                "sold_at": "2024-12-31T10:00:00+05:30",
+                "fees": "0",
+                "note": "IPO Listing Day Exit: Unimech Aerospace",
+            },
+        )
+
+        ana = client.get(f"/api/portfolios/{pid}/analytics").json()
+
+        # Both trades reflect in overall realized P&L
+        unimech_pnl = 19 * 1434.8 - 19 * 785  # 12346.2
+        reliance_pnl = 10 * 2600 - 10 * 2500 - 15  # 985.0
+        total_pnl = unimech_pnl + reliance_pnl
+
+        s = ana["summary"]
+        assert s["realized_pnl"] == total_pnl
+        assert s["secondary_realized_pnl"] == reliance_pnl
+        assert s["ipo_realized_pnl"] == unimech_pnl
+
+        # Check holdings is_ipo flag
+        holdings = {h["symbol"]: h for h in ana["holdings"]}
+        assert holdings["UNIMECH.NS"]["is_ipo"] is True
+        assert holdings["RELIANCE.NS"]["is_ipo"] is False
+
+        # Check ipos structured payload
+        ipos = ana["ipos"]
+        assert ipos["summary"]["count"] == 1
+        assert ipos["summary"]["realized_pnl"] == unimech_pnl
+        assert len(ipos["items"]) == 1
+        item = ipos["items"][0]
+        assert item["symbol"] == "UNIMECH.NS"
+        assert item["holding_days"] == 1
+        assert item["realized_pnl"] == unimech_pnl
+
+

@@ -78,12 +78,25 @@ def create_app(
         lifespan=lifespan,
     )
     application.state.service = service
+
+    @application.middleware("http")
+    async def add_no_cache_headers(request, call_next):
+        response = await call_next(request)
+        if request.url.path.startswith("/static") or request.url.path == "/":
+            response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+            response.headers["Pragma"] = "no-cache"
+            response.headers["Expires"] = "0"
+        return response
+
     application.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     application.mount("/finance/static", StaticFiles(directory=STATIC_DIR), name="finance_static")
 
     @application.get("/", include_in_schema=False)
     def dashboard() -> FileResponse:
-        return FileResponse(STATIC_DIR / "index.html")
+        return FileResponse(
+            STATIC_DIR / "index.html",
+            headers={"Cache-Control": "no-cache, no-store, must-revalidate", "Pragma": "no-cache", "Expires": "0"}
+        )
 
     @application.get("/methodology", include_in_schema=False)
     def methodology() -> FileResponse:

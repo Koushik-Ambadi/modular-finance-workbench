@@ -158,6 +158,12 @@ h2 { font-size: 16px; margin: 4px 0 0; font-weight: 700; color: var(--text); }
   font-weight: 750;
   box-shadow: 0 1px 3px rgba(0,0,0,0.05);
 }
+.tab-badge {
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.9;
+  margin-left: 2px;
+}
 .portfolio-tab-view {
   display: block;
 }
@@ -320,6 +326,19 @@ h2 { font-size: 16px; margin: 4px 0 0; font-weight: 700; color: var(--text); }
 
 .empty-state { border: 1px dashed var(--line); border-radius: 10px; padding: 24px; color: var(--muted); text-align: center; font-size: 12px; }
 .empty-state.wide { grid-column: 1 / -1; }
+
+.ipo-badge {
+  background: rgba(139, 92, 246, 0.12);
+  color: #7c3aed;
+  border: 1px solid rgba(139, 92, 246, 0.25);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+  display: inline-block;
+  margin-left: 4px;
+  vertical-align: middle;
+}
 
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 12px; }

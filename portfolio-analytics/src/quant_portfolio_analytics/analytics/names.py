@@ -73,6 +73,14 @@ KNOWN_ASSET_NAMES: dict[str, str] = {
     "PERSISTENT.NS": "Persistent Systems",
     "COFORGE.NS": "Coforge Limited",
     "KPITTECH.NS": "KPIT Technologies",
+    # IPO Allotments
+    "UNIMECH.NS": "Unimech Aerospace & Manufacturing",
+    "PLATIND.NS": "Platinum Industries",
+    "ANTHEM.NS": "Anthem Biosciences",
+    "AUGMONT.BO": "Augmont Enterprises",
+    "LEAP.NS": "Leap India",
+    "RKSWAMY.NS": "R K Swamy Limited",
+    "JPL.NS": "Jio Platforms Limited",
     # Mutual Funds (BSE Star MF ticker codes)
     "0P0001J6FU.BO": "Bandhan Small Cap Fund",
     "0P0000XV5C.BO": "Edelweiss Mid Cap Fund",

@@ -5,7 +5,38 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Facts-first portfolio and benchmark analytics dashboard">
   <title>Portfolio Lens</title>
-  <link rel="stylesheet" href="./static/styles.css">
+  <link rel="stylesheet" href="./static/styles.css?v=20261123_2140">
+  <script>
+    function switchPortfolioTab(targetTab) {
+      if (!targetTab) targetTab = 'overview';
+      window.__activePortfolioTab = targetTab;
+      try { localStorage.setItem('portfolio_lens_tab', targetTab); } catch (_) {}
+      try {
+        if (window.location.hash !== '#tab=' + targetTab) {
+          history.replaceState(null, '', '#tab=' + targetTab);
+        }
+      } catch (_) {}
+      var buttons = document.querySelectorAll('.view-tab-btn');
+      buttons.forEach(function(b) {
+        b.classList.toggle('active', b.getAttribute('data-tab-target') === targetTab);
+      });
+      var views = document.querySelectorAll('.portfolio-tab-view');
+      views.forEach(function(v) {
+        v.classList.toggle('hidden', v.getAttribute('data-tab-content') !== targetTab);
+      });
+      if (typeof window._onPortfolioTabSwitched === 'function') {
+        window._onPortfolioTabSwitched(targetTab);
+      }
+    }
+    // Early restore tab from hash or localStorage
+    (function() {
+      try {
+        var hashMatch = window.location.hash.match(/tab=([a-z]+)/);
+        var initialTab = hashMatch ? hashMatch[1] : (localStorage.getItem('portfolio_lens_tab') || 'overview');
+        window.__activePortfolioTab = initialTab;
+      } catch (_) {}
+    })();
+  </script>
 </head>
 <body>
   <div class="app-shell">
@@ -57,19 +88,22 @@
       <div id="singlePortfolioView">
         <!-- View Navigation Tabs -->
         <nav class="view-tabs-nav" id="portfolioViewTabs" role="tablist" aria-label="Portfolio sections">
-          <button type="button" class="view-tab-btn active" data-tab-target="overview">
+          <button type="button" class="view-tab-btn active" data-tab-target="overview" onclick="switchPortfolioTab('overview')">
             <span class="tab-icon">📊</span> Overview
           </button>
-          <button type="button" class="view-tab-btn" data-tab-target="holdings">
-            <span class="tab-icon">💼</span> Holdings &amp; Positions (<span id="tabHoldingsCount">0</span>)
+          <button type="button" class="view-tab-btn" data-tab-target="holdings" onclick="switchPortfolioTab('holdings')">
+            <span class="tab-icon">💼</span> Holdings &amp; Positions <span id="tabHoldingsCount" class="tab-badge"></span>
           </button>
-          <button type="button" class="view-tab-btn" data-tab-target="income">
+          <button type="button" class="view-tab-btn" data-tab-target="income" onclick="switchPortfolioTab('income')">
             <span class="tab-icon">💰</span> Income &amp; Charges
           </button>
-          <button type="button" class="view-tab-btn" data-tab-target="activity">
+          <button type="button" class="view-tab-btn" data-tab-target="activity" onclick="switchPortfolioTab('activity')">
             <span class="tab-icon">📜</span> Capital Activity &amp; Ledger
           </button>
-          <button type="button" class="view-tab-btn" data-tab-target="provenance">
+          <button type="button" class="view-tab-btn" data-tab-target="ipos" onclick="switchPortfolioTab('ipos')">
+            <span class="tab-icon">🚀</span> IPO Allotments <span id="tabIposCount" class="tab-badge"></span>
+          </button>
+          <button type="button" class="view-tab-btn" data-tab-target="provenance" onclick="switchPortfolioTab('provenance')">
             <span class="tab-icon">🔍</span> Data Provenance
           </button>
         </nav>
@@ -297,7 +331,47 @@
           </div>
         </div>
 
-        <!-- Tab 5: Data Provenance -->
+        <!-- Tab 5: IPO Allotments & Listing Exits -->
+        <div id="tabIpos" class="portfolio-tab-view hidden" data-tab-content="ipos">
+          <section class="panel">
+            <div class="panel-header">
+              <div>
+                <span class="eyebrow">Primary market offerings</span>
+                <h2>IPO Allotments &amp; Listing Exits</h2>
+              </div>
+              <div class="panel-header-actions">
+                <span id="ipoEventCountBadge" class="pill"></span>
+              </div>
+            </div>
+            <p class="section-intro subtle" style="margin-bottom: 16px;">
+              Records retail IPO allotment allocations and their listing-day exits. These capital gains are fully accounted for in total realized wealth and P&amp;L while segregated from secondary market stock trading.
+            </p>
+
+            <div id="ipoSummaryCards" class="summary-grid" style="grid-template-columns: repeat(4, 1fr); margin-bottom: 20px;"></div>
+
+            <div class="table-wrap">
+              <table id="ipoEventsTable">
+                <thead>
+                  <tr>
+                    <th>Company / Offering</th>
+                    <th>Allotment Date</th>
+                    <th>Listing Exit Date</th>
+                    <th class="number">Allotted Units</th>
+                    <th class="number">Issue Price</th>
+                    <th class="number">Exit Price</th>
+                    <th class="number">Allotment Cost</th>
+                    <th class="number">Listing Proceeds</th>
+                    <th class="number">Realized Gain/Loss</th>
+                    <th class="number">Listing Return</th>
+                  </tr>
+                </thead>
+                <tbody id="ipoTableBody"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        <!-- Tab 6: Data Provenance -->
         <div id="tabProvenance" class="portfolio-tab-view hidden" data-tab-content="provenance">
           <section class="panel">
             <div class="panel-header"><div><span class="eyebrow">Traceability</span><h2>Market-data provenance &amp; cache status</h2></div></div>
@@ -666,6 +740,6 @@
   </dialog>
 
   <div id="toast" class="toast" role="alert"></div>
-  <script src="./static/app.js" defer></script>
+  <script src="./static/app.js?v=20261123_2140" defer></script>
 </body>
 </html>
