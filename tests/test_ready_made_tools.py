@@ -82,7 +82,9 @@ def test_breakout_profile_calculation() -> None:
     lower_eval = next(e for e in res["breakout_evaluations"] if e["target_level"] < latest_close)
     assert lower_eval["proximity"]["distance_points"] > 0
     assert lower_eval["breakout_status"]["consecutive_closes_above"] > 0
-    assert "failure_risk" in lower_eval
+    assert "failure_risk" not in lower_eval
+    assert "is_confirmed_breakout" not in lower_eval
+    assert "breach_follow_through_rate" in lower_eval["interaction_profile"]
 
 
 def test_macro_cycle_analyzer_calculation() -> None:

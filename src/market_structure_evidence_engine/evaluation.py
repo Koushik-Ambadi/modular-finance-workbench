@@ -10,9 +10,9 @@ Evaluates single and multiple user-supplied structures:
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import replace
 from datetime import datetime
-from collections.abc import Sequence
 
 from .calculations.atr import wilder_atr
 from .calculations.candles import candle_morphology
@@ -26,36 +26,38 @@ from .models import (
     CandleMorphologyObservation,
     ClosePosition,
     ConfigurationEvidence,
-    ConfluenceCluster,
     DiagnosticConfig,
     EntryAuditResult,
-    HorizontalStructure,
     InteractionEpisode,
     MultiStructureResult,
     OHLCVBar,
     SingleStructureEvaluation,
     StructureDefinition,
     StructureDirection,
-    StructureMetrics,
     ZoneBarObservation,
     ZoneBounds,
     ZoneConfiguration,
 )
 
 
-def analyze(request: AnalysisRequest) -> AnalysisResult:
+def analyze(
+    request: AnalysisRequest,
+    *,
+    reaction_horizons: Sequence[int] = (1, 3, 5, 10, 20),
+    wick_threshold: float = 0.35,
+    min_atr_mult: float = 0.5,
+    diagnostic_config: DiagnosticConfig | None = None,
+) -> AnalysisResult:
     """Evaluate supplied structures against user-provided bars."""
     all_bars = request.warmup_bars + request.bars
     analysis_bars = request.bars
     warmup_count = len(request.warmup_bars)
     primary_structure = request.structure if request.structure is not None else request.structures[0]
 
-    # Baseline configuration and ATR series
     baseline_config = next(c for c in request.zone_configurations if c.is_baseline)
     baseline_atr_all = wilder_atr(all_bars, baseline_config.atr_period)
     baseline_atr_analysis = baseline_atr_all[warmup_count:]
 
-    # Evaluate configurations for primary structure
     configurations: list[ConfigurationEvidence] = []
     for configuration in request.zone_configurations:
         atr_all = wilder_atr(all_bars, configuration.atr_period)
@@ -82,7 +84,6 @@ def analyze(request: AnalysisRequest) -> AnalysisResult:
             )
         )
 
-    # Compute full metrics for primary structure
     primary_geo, _ = compute_structure_geometry(
         analysis_bars,
         primary_structure,
@@ -96,32 +97,37 @@ def analyze(request: AnalysisRequest) -> AnalysisResult:
         direction=direction,
         atr_values=baseline_atr_analysis,
         configuration_id=baseline_config.configuration_id,
+        reaction_horizons=reaction_horizons,
+        wick_threshold=wick_threshold,
+        min_atr_mult=min_atr_mult,
     )
 
-    # Evaluate all structures if multiple were provided
-    multi_evals: list[SingleStructureEvaluation] = []
-    for struct in request.structures:
-        eval_item = _evaluate_single_structure(
+    multi_evals: list[SingleStructureEvaluation] = [
+        _evaluate_single_structure(
             analysis_bars=analysis_bars,
             structure=struct,
             atr_values=baseline_atr_analysis,
             baseline_config=baseline_config,
+            reaction_horizons=reaction_horizons,
+            wick_threshold=wick_threshold,
+            min_atr_mult=min_atr_mult,
+            include_diagnostics=False,
         )
-        multi_evals.append(eval_item)
+        for struct in request.structures
+    ]
 
     last_bar = analysis_bars[-1]
     reference_atr = baseline_atr_analysis[-1] if baseline_atr_analysis and baseline_atr_analysis[-1] is not None else None
 
-    # Compute structural diagnostics for primary structure
     primary_diag = compute_structural_diagnostics(
         bars=analysis_bars,
         structure_level=primary_geo[-1].center,
         structure_direction=direction,
         atr_value=reference_atr,
+        config=diagnostic_config,
     )
     enriched_primary_metrics = replace(metrics, diagnostics=primary_diag)
 
-    # Confluence detection across all structures
     confluence_clusters, _, _ = compute_confluence(
         evaluated_structures=multi_evals,
         reference_price=last_bar.close,
@@ -152,9 +158,9 @@ def analyze(request: AnalysisRequest) -> AnalysisResult:
             "sr-interaction-episode-v1",
             "candle-morphology-v1",
             "multi-geometry-evidence-v1",
-            "reaction-excursion-v1",
+            "reaction-excursion-v2",
             "trajectory-evidence-v1",
-            "structural-diagnostics-v1",
+            "structural-diagnostics-v2",
         ),
         metrics=enriched_primary_metrics,
         multi_results=tuple(multi_evals),
@@ -162,8 +168,16 @@ def analyze(request: AnalysisRequest) -> AnalysisResult:
     )
 
 
-def analyze_multi(request: AnalysisRequest) -> MultiStructureResult:
-    """Evaluate multiple structures and return cross-structure confluence and proximity."""
+def analyze_multi(
+    request: AnalysisRequest,
+    *,
+    reaction_horizons: Sequence[int] = (1, 3, 5, 10, 20),
+    wick_threshold: float = 0.35,
+    min_atr_mult: float = 0.5,
+    diagnostic_config: DiagnosticConfig | None = None,
+    include_per_structure_diagnostics: bool = False,
+) -> MultiStructureResult:
+    """Evaluate multiple structures with hoisted bar_context and cross-structure confluence."""
     all_bars = request.warmup_bars + request.bars
     analysis_bars = request.bars
     warmup_count = len(request.warmup_bars)
@@ -178,12 +192,23 @@ def analyze_multi(request: AnalysisRequest) -> MultiStructureResult:
             structure=struct,
             atr_values=atr_analysis,
             baseline_config=baseline_config,
+            reaction_horizons=reaction_horizons,
+            wick_threshold=wick_threshold,
+            min_atr_mult=min_atr_mult,
+            diagnostic_config=diagnostic_config,
+            include_diagnostics=include_per_structure_diagnostics,
         )
         for struct in request.structures
     ]
 
     last_bar = analysis_bars[-1]
     ref_atr = atr_analysis[-1] if atr_analysis and atr_analysis[-1] is not None else None
+
+    bar_context = compute_structural_diagnostics(
+        bars=analysis_bars,
+        atr_value=ref_atr,
+        config=diagnostic_config,
+    )
 
     confluence_clusters, near_sup, near_res = compute_confluence(
         evaluated_structures=multi_evals,
@@ -192,7 +217,7 @@ def analyze_multi(request: AnalysisRequest) -> MultiStructureResult:
     )
 
     return MultiStructureResult(
-        schema_version="multi-structure-result-v1",
+        schema_version="multi-structure-result-v2",
         symbol=request.symbol,
         timeframe=request.timeframe,
         analysis_start=analysis_bars[0].timestamp,
@@ -207,10 +232,12 @@ def analyze_multi(request: AnalysisRequest) -> MultiStructureResult:
         method_versions=(
             "sr-zone-atr-wilder-v1",
             "multi-geometry-evidence-v1",
-            "reaction-excursion-v1",
+            "reaction-excursion-v2",
             "trajectory-evidence-v1",
             "cross-structure-confluence-v1",
+            "structural-diagnostics-v2",
         ),
+        bar_context=bar_context,
     )
 
 
@@ -219,6 +246,12 @@ def _evaluate_single_structure(
     structure: StructureDefinition,
     atr_values: Sequence[float | None],
     baseline_config: ZoneConfiguration,
+    *,
+    reaction_horizons: Sequence[int] = (1, 3, 5, 10, 20),
+    wick_threshold: float = 0.35,
+    min_atr_mult: float = 0.5,
+    diagnostic_config: DiagnosticConfig | None = None,
+    include_diagnostics: bool = False,
 ) -> SingleStructureEvaluation:
     geo_series, details = compute_structure_geometry(
         analysis_bars,
@@ -233,16 +266,23 @@ def _evaluate_single_structure(
         direction=direction,
         atr_values=atr_values,
         configuration_id=baseline_config.configuration_id,
+        reaction_horizons=reaction_horizons,
+        wick_threshold=wick_threshold,
+        min_atr_mult=min_atr_mult,
     )
 
-    ref_atr = atr_values[-1] if atr_values and atr_values[-1] is not None else None
-    diag = compute_structural_diagnostics(
-        bars=analysis_bars,
-        structure_level=geo_series[-1].center,
-        structure_direction=direction,
-        atr_value=ref_atr,
-    )
-    enriched_metrics = replace(metrics, diagnostics=diag)
+    if include_diagnostics:
+        ref_atr = atr_values[-1] if atr_values and atr_values[-1] is not None else None
+        diag = compute_structural_diagnostics(
+            bars=analysis_bars,
+            structure_level=geo_series[-1].center,
+            structure_direction=direction,
+            atr_value=ref_atr,
+            config=diagnostic_config,
+        )
+        enriched_metrics = replace(metrics, diagnostics=diag)
+    else:
+        enriched_metrics = metrics
 
     struct_type = getattr(structure, "structure_type", None)
     type_str = struct_type.value if hasattr(struct_type, "value") else str(type(structure).__name__)
@@ -405,4 +445,3 @@ def audit_entry(
         atr_period=atr_period,
         config=config,
     )
-

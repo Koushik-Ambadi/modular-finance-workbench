@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Sequence
-from datetime import datetime, timezone
 from typing import Any
 
 from ..models import OHLCVBar
@@ -18,14 +17,7 @@ def analyze_macro_cycle_and_swings(
 ) -> dict[str, Any]:
     """Analyze multi-year secular market cycles, calendar-year extrema, and swing structure sequences.
 
-    Parameters:
-    - symbol_or_index: Instrument or sector benchmark identifier (e.g. '^CNXREALTY' or 'NIFTY').
-    - bars: Chronological sequence of OHLCV bars spanning multiple years.
-    - period_years: Lookback span in calendar years (default: 5).
-    - scale_factor: Multiplier to scale index values to ETF or fund share values (default: 1.0).
-
-    Returns:
-    Structured multi-year macro analysis with calendar year performance, peak/trough swing points, and drawdown stats.
+    Emits factual HH/LH/HL/LL swing sequence tags rather than qualitative regime classifications.
     """
     if not bars:
         raise ValueError("bars sequence must not be empty")
@@ -35,7 +27,6 @@ def analyze_macro_cycle_and_swings(
     latest_date = latest_bar.timestamp.date().isoformat()
     earliest_date = bars[0].timestamp.date().isoformat()
 
-    # Filter bars to requested period_years if series is longer
     cutoff_year = latest_bar.timestamp.year - period_years + 1
     cycle_bars = [b for b in bars if b.timestamp.year >= cutoff_year]
     if not cycle_bars:
@@ -57,9 +48,9 @@ def analyze_macro_cycle_and_swings(
         close_val = float(yr_bars[-1].close)
         high_val = float(high_b.high)
         low_val = float(low_b.low)
-        yr_return = round(((close_val - open_val) / open_val) * 100.0, 2) if open_val > 0 else 0.0
+        yr_return = round(((close_val - open_val) / open_val) * 100.0, 2) if open_val > 0 else None
 
-        entry = {
+        entry: dict[str, Any] = {
             "year": year,
             "open": open_val,
             "high": high_val,
@@ -81,14 +72,12 @@ def analyze_macro_cycle_and_swings(
     # 2. Peak & Trough Swing Points across years
     peaks: list[dict[str, Any]] = []
     troughs: list[dict[str, Any]] = []
-    swings: list[dict[str, Any]] = []
 
     for i, yr_data in enumerate(yearly_extrema):
         h = yr_data["high"]
         l = yr_data["low"]
         yr = yr_data["year"]
 
-        # Peak classification vs previous year
         if i == 0:
             peak_label = "Initial_High"
             trough_label = "Initial_Low"
@@ -98,25 +87,24 @@ def analyze_macro_cycle_and_swings(
             peak_label = "HH" if h > prev_h else "LH"
             trough_label = "HL" if l > prev_l else "LL"
 
-        peak_entry = {
-            "year": yr,
-            "date": yr_data["high_date"],
-            "value": h,
-            "scaled_value": round(h * scale_factor, 2) if scale_factor != 1.0 else h,
-            "type": peak_label,
-        }
-        trough_entry = {
-            "year": yr,
-            "date": yr_data["low_date"],
-            "value": l,
-            "scaled_value": round(l * scale_factor, 2) if scale_factor != 1.0 else l,
-            "type": trough_label,
-        }
-
-        peaks.append(peak_entry)
-        troughs.append(trough_entry)
-        swings.append(peak_entry)
-        swings.append(trough_entry)
+        peaks.append(
+            {
+                "year": yr,
+                "date": yr_data["high_date"],
+                "value": h,
+                "scaled_value": round(h * scale_factor, 2) if scale_factor != 1.0 else h,
+                "type": peak_label,
+            }
+        )
+        troughs.append(
+            {
+                "year": yr,
+                "date": yr_data["low_date"],
+                "value": l,
+                "scaled_value": round(l * scale_factor, 2) if scale_factor != 1.0 else l,
+                "type": trough_label,
+            }
+        )
 
     # 3. Secular Peak & Trough across the entire period
     secular_peak_b = max(cycle_bars, key=lambda b: float(b.high))
@@ -127,12 +115,12 @@ def analyze_macro_cycle_and_swings(
     dist_from_secular_peak = (
         round(((latest_close - secular_peak_val) / secular_peak_val) * 100.0, 2)
         if secular_peak_val > 0
-        else 0.0
+        else None
     )
     dist_from_secular_trough = (
         round(((latest_close - secular_trough_val) / secular_trough_val) * 100.0, 2)
         if secular_trough_val > 0
-        else 0.0
+        else None
     )
 
     # 4. Maximum Drawdown Calculation in cycle
@@ -161,20 +149,13 @@ def analyze_macro_cycle_and_swings(
             max_dd_trough_val = l
             max_dd_trough_date = dt
 
-    # 5. Secular Cycle Regime Interpretation
+    # 5. Structural Swing Sequence Tag (purely factual HH/LH/HL/LL pairing)
     if len(peaks) >= 2:
         recent_peak_type = peaks[-1]["type"]
         recent_trough_type = troughs[-1]["type"]
-        if recent_peak_type == "HH" and recent_trough_type == "HL":
-            regime = "secular_expansion_higher_highs"
-        elif recent_peak_type == "LH" and recent_trough_type == "LL":
-            regime = "cyclical_contraction_lower_lows"
-        elif recent_peak_type == "LH" and recent_trough_type == "HL":
-            regime = "compression_triangular_consolidation"
-        else:
-            regime = "broadening_volatility_expansion"
+        swing_sequence_tag = f"{recent_peak_type}_{recent_trough_type}"
     else:
-        regime = "insufficient_cycles"
+        swing_sequence_tag = "insufficient_cycles"
 
     return {
         "symbol_or_index": symbol_or_index,
@@ -184,7 +165,8 @@ def analyze_macro_cycle_and_swings(
         "latest_close": latest_close,
         "scaled_latest_close": round(latest_close * scale_factor, 2) if scale_factor != 1.0 else latest_close,
         "scale_factor": scale_factor,
-        "regime": regime,
+        "swing_sequence_tag": swing_sequence_tag,
+        "regime": swing_sequence_tag,
         "secular_extrema": {
             "secular_peak": secular_peak_val,
             "secular_peak_date": secular_peak_b.timestamp.date().isoformat(),
@@ -203,4 +185,8 @@ def analyze_macro_cycle_and_swings(
         "yearly_performance": yearly_extrema,
         "swing_peaks": peaks,
         "swing_troughs": troughs,
+        "methods": ["macro-cycle-swings-v2"],
+        "limitations": [
+            "Calendar-year swing classifications compare each year's full-year high/low against the immediately preceding calendar year; the current year may be partial.",
+        ],
     }

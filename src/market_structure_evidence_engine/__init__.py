@@ -1,5 +1,12 @@
 """Evidence calculations for user-supplied market structures."""
 
+from .calculations import (
+    compute_conditional_excursion_distribution,
+    compute_position_payoff_ladder,
+    describe_metrics_registry,
+    evaluate_cross_market_commodity_parity,
+    execute_metric_query,
+)
 from .evaluation import analyze, analyze_multi, audit_entry
 from .models import (
     AnalysisRequest,
@@ -47,6 +54,11 @@ __all__ = [
     "analyze",
     "analyze_multi",
     "audit_entry",
+    "compute_conditional_excursion_distribution",
+    "compute_position_payoff_ladder",
+    "describe_metrics_registry",
+    "evaluate_cross_market_commodity_parity",
+    "execute_metric_query",
     "summarize",
     "summarize_entry_audit",
     "summarize_multi",

@@ -5,8 +5,9 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from .atr import wilder_atr
 from ..models import OHLCVBar
+from .indicators import compute_atr_regime, compute_extrema_windows, compute_sma
+from .liquidity import compute_volume_ratio
 
 
 def compute_range_extrema_and_diagnostics(
@@ -15,12 +16,11 @@ def compute_range_extrema_and_diagnostics(
 ) -> dict[str, Any]:
     """Compute 52-week, all-time extrema, moving averages, Wilder ATR, and volume ratios.
 
-    Parameters:
-    - bars: Chronological sequence of OHLCV bars.
-    - lookback_bars: Optional limit for the evaluation window. If None, uses all bars.
-
-    Returns:
-    Dictionary containing objective extrema points, historical dates, and momentum metrics.
+    Uses shared indicator and liquidity primitives:
+    - Extrema across trailing 252-bar window and full supplied history
+    - Simple moving averages (20, 50, 200)
+    - Wilder ATR (14)
+    - Volume ratio strictly excluding latest bar ([-21:-1]), returning None when baseline is zero
     """
     if not bars:
         raise ValueError("bars sequence must not be empty")
@@ -30,50 +30,23 @@ def compute_range_extrema_and_diagnostics(
     close = float(latest.close)
     latest_date = latest.timestamp.date().isoformat()
 
-    # 1. All-time Extrema across all provided bars
-    ath_bar = max(eval_bars, key=lambda b: float(b.high))
-    atl_bar = min(eval_bars, key=lambda b: float(b.low))
-    ath_val = float(ath_bar.high)
-    atl_val = float(atl_bar.low)
-    ath_date = ath_bar.timestamp.date().isoformat()
-    atl_date = atl_bar.timestamp.date().isoformat()
+    extrema = compute_extrema_windows(eval_bars, windows=(252,), include_all_time=True)
+    w52 = extrema["windows"]["252"]
+    ath = extrema["all_time"]
 
-    ath_dist_pts = round(close - ath_val, 4)
-    ath_dist_pct = round(((close - ath_val) / ath_val) * 100.0, 2) if ath_val > 0 else 0.0
-    atl_dist_pts = round(close - atl_val, 4)
-    atl_dist_pct = round(((close - atl_val) / atl_val) * 100.0, 2) if atl_val > 0 else 0.0
+    sma_res = compute_sma(eval_bars, periods=(20, 50, 200))
+    p20 = sma_res["periods"]["20"]
+    p50 = sma_res["periods"]["50"]
+    p200 = sma_res["periods"]["200"]
 
-    # 2. 52-Week Extrema (trailing 252 trading bars or full series if < 252)
-    w52_bars = eval_bars[-252:] if len(eval_bars) >= 252 else eval_bars
-    h52_bar = max(w52_bars, key=lambda b: float(b.high))
-    l52_bar = min(w52_bars, key=lambda b: float(b.low))
-    h52_val = float(h52_bar.high)
-    l52_val = float(l52_bar.low)
-    h52_date = h52_bar.timestamp.date().isoformat()
-    l52_date = l52_bar.timestamp.date().isoformat()
+    sma_20 = round(p20["value"], 4) if p20["value"] is not None else None
+    sma_50 = round(p50["value"], 4) if p50["value"] is not None else None
+    sma_200 = round(p200["value"], 4) if p200["value"] is not None else None
 
-    h52_dist_pts = round(close - h52_val, 4)
-    h52_dist_pct = round(((close - h52_val) / h52_val) * 100.0, 2) if h52_val > 0 else 0.0
-    l52_dist_pts = round(close - l52_val, 4)
-    l52_dist_pct = round(((close - l52_val) / l52_val) * 100.0, 2) if l52_val > 0 else 0.0
+    dist_sma_20_pct = round(p20["distance_pct"], 2) if p20["distance_pct"] is not None else None
+    dist_sma_50_pct = round(p50["distance_pct"], 2) if p50["distance_pct"] is not None else None
+    dist_sma_200_pct = round(p200["distance_pct"], 2) if p200["distance_pct"] is not None else None
 
-    # 3. Simple Moving Averages (20, 50, 200)
-    closes = [float(b.close) for b in eval_bars]
-    sma_20 = round(sum(closes[-20:]) / 20.0, 4) if len(closes) >= 20 else None
-    sma_50 = round(sum(closes[-50:]) / 50.0, 4) if len(closes) >= 50 else None
-    sma_200 = round(sum(closes[-200:]) / 200.0, 4) if len(closes) >= 200 else None
-
-    dist_sma_20_pct = (
-        round(((close - sma_20) / sma_20) * 100.0, 2) if sma_20 is not None and sma_20 > 0 else None
-    )
-    dist_sma_50_pct = (
-        round(((close - sma_50) / sma_50) * 100.0, 2) if sma_50 is not None and sma_50 > 0 else None
-    )
-    dist_sma_200_pct = (
-        round(((close - sma_200) / sma_200) * 100.0, 2) if sma_200 is not None and sma_200 > 0 else None
-    )
-
-    # Moving Average Alignment Posture
     if sma_20 is not None and sma_50 is not None and sma_200 is not None:
         if close > sma_20 > sma_50 > sma_200:
             alignment = "bullish_stacked"
@@ -95,45 +68,49 @@ def compute_range_extrema_and_diagnostics(
     else:
         alignment = "insufficient_history"
 
-    # 4. Wilder ATR (14-period)
-    atr_series = wilder_atr(eval_bars, period=14)
-    valid_atrs = [v for v in atr_series if v is not None]
-    atr_14 = round(valid_atrs[-1], 4) if valid_atrs else None
-    atr_pct = round((atr_14 / close) * 100.0, 2) if atr_14 is not None and close > 0 else None
+    atr_info = compute_atr_regime(eval_bars, period=14, regime_window=252)
+    atr_14 = round(atr_info["atr"], 4) if atr_info["atr"] is not None else None
+    atr_pct = round(atr_info["atr_percent"], 2) if atr_info["atr_percent"] is not None else None
 
-    # 5. Volume Expansion Ratio vs 20-bar baseline
-    volumes = [float(b.volume) for b in eval_bars]
-    latest_vol = float(latest.volume)
-    if len(volumes) >= 20:
-        vol_baseline = sum(volumes[-20:]) / 20.0
-        vol_ratio = round(latest_vol / vol_baseline, 2) if vol_baseline > 0 else 1.0
-    else:
-        vol_baseline = sum(volumes) / len(volumes) if volumes else 0.0
-        vol_ratio = round(latest_vol / vol_baseline, 2) if vol_baseline > 0 else 1.0
+    vol_info = compute_volume_ratio(eval_bars, baseline_period=20)
+    vol_baseline = vol_info["baseline_mean_volume"]
+    vol_ratio = round(vol_info["volume_ratio"], 2) if vol_info["volume_ratio"] is not None else None
+
+    limitations: list[str] = []
+    if vol_ratio is None:
+        limitations.append("Volume ratio is null due to zero baseline volume or insufficient prior bars.")
 
     return {
         "latest_close": close,
         "latest_date": latest_date,
         "total_bars_evaluated": len(eval_bars),
         "extrema_52w": {
-            "high_52w": h52_val,
-            "high_52w_date": h52_date,
-            "distance_to_52w_high_points": h52_dist_pts,
-            "distance_to_52w_high_percent": h52_dist_pct,
-            "low_52w": l52_val,
-            "low_52w_date": l52_date,
-            "distance_to_52w_low_points": l52_dist_pts,
-            "distance_to_52w_low_percent": l52_dist_pct,
+            "high_52w": w52["high"],
+            "high_52w_date": w52["high_date"],
+            "distance_to_52w_high_points": round(w52["distance_to_high_points"], 4),
+            "distance_to_52w_high_percent": round(w52["distance_to_high_pct"], 2)
+            if w52["distance_to_high_pct"] is not None
+            else None,
+            "low_52w": w52["low"],
+            "low_52w_date": w52["low_date"],
+            "distance_to_52w_low_points": round(w52["distance_to_low_points"], 4),
+            "distance_to_52w_low_percent": round(w52["distance_to_low_pct"], 2)
+            if w52["distance_to_low_pct"] is not None
+            else None,
         },
         "all_time_extrema": {
-            "all_time_high": ath_val,
-            "all_time_high_date": ath_date,
-            "distance_to_ath_points": ath_dist_pts,
-            "distance_to_ath_percent": ath_dist_pct,
-            "all_time_low": atl_val,
-            "all_time_low_date": atl_date,
-            "distance_to_atl_points": atl_dist_pts,
-            "distance_to_atl_percent": atl_dist_pct,
+            "all_time_high": ath["high"],
+            "all_time_high_date": ath["high_date"],
+            "distance_to_ath_points": round(ath["distance_to_high_points"], 4),
+            "distance_to_ath_percent": round(ath["distance_to_high_pct"], 2)
+            if ath["distance_to_high_pct"] is not None
+            else None,
+            "all_time_low": ath["low"],
+            "all_time_low_date": ath["low_date"],
+            "distance_to_atl_points": round(ath["distance_to_low_points"], 4),
+            "distance_to_atl_percent": round(ath["distance_to_low_pct"], 2)
+            if ath["distance_to_low_pct"] is not None
+            else None,
         },
         "moving_averages": {
             "sma_20": sma_20,
@@ -149,8 +126,15 @@ def compute_range_extrema_and_diagnostics(
             "atr_percent_of_close": atr_pct,
         },
         "volume": {
-            "latest_volume": latest_vol,
-            "volume_20_baseline": round(vol_baseline, 2),
+            "latest_volume": vol_info["latest_volume"],
+            "volume_20_baseline": round(vol_baseline, 2) if vol_baseline is not None else None,
             "volume_expansion_ratio": vol_ratio,
         },
+        "methods": [
+            "extrema-windows-v1",
+            "sma-metrics-v1",
+            "atr-regime-v1",
+            "volume-ratio-v2",
+        ],
+        "limitations": limitations,
     }

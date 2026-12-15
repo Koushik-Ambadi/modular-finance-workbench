@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 from math import isfinite
@@ -337,6 +337,7 @@ class RejectionMetrics:
     median_rejection_wick_ratio: float | None
     latest_rejection_wick_ratio: float | None
     hold_rate: float | None
+    rejection_rate: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -347,7 +348,14 @@ class ReactionMetrics:
     horizon_1_bar_median_atr: float | None
     horizon_3_bar_median_atr: float | None
     horizon_5_bar_median_atr: float | None
-    favorable_bounce_ratio: float | None
+    gt_zero_reaction_ratio_3b: float | None
+    horizon_median_return_percent: dict[int, float | None] = field(default_factory=dict)
+    horizon_median_atr: dict[int, float | None] = field(default_factory=dict)
+    multi_horizon_bounce_rate: dict[int, float | None] = field(default_factory=dict)
+
+    @property
+    def favorable_bounce_ratio(self) -> float | None:
+        return self.gt_zero_reaction_ratio_3b
 
 
 @dataclass(frozen=True, slots=True)
@@ -357,6 +365,7 @@ class BreakoutMetrics:
     max_consecutive_breaches: int
     current_consecutive_breaches: int
     false_breakout_count: int
+    breach_follow_through_rate: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -482,6 +491,7 @@ class MultiStructureResult:
     nearest_support: dict[str, object] | None
     nearest_resistance: dict[str, object] | None
     method_versions: tuple[str, ...]
+    bar_context: StructuralDiagnostics | None = None
 
     def to_dict(self) -> dict[str, object]:
         from .serialization import to_json_value

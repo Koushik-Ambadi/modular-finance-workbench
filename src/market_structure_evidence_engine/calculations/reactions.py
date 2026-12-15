@@ -1,17 +1,18 @@
 """Empirical reaction, rejection, penetration, and trajectory calculations.
 
 Measures price behavior around supplied structures over time:
-- Rejection wicks (defense ratio)
-- Forward reaction velocity / excursions (1, 3, 5, 10 bars in % and ATR units)
-- Close breaches, wick probes, false breakouts, and hold rates
-- Activity/volume ratios relative to trailing 20-bar SMA baseline
+- Rejection wicks (defense ratio) and rejection rate (wick >= threshold & hold)
+- Multi-horizon forward reaction velocity / excursions (e.g. 1, 3, 5, 10, 20 bars in % and ATR units)
+- Multi-horizon bounce rates (>= k * ATR)
+- Close breaches, wick probes, false breakouts, breach follow-through rate, and hold rates
+- Activity/volume ratios relative to trailing 20-bar SMA baseline (excluding latest bar)
 - Objective strengthening vs weakening trajectory deltas (recent vs historical)
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from statistics import median
 
@@ -47,6 +48,8 @@ class BarInteractionEvent:
     atr_return_1_bar: float | None
     atr_return_3_bar: float | None
     atr_return_5_bar: float | None
+    forward_returns: dict[int, float | None] = field(default_factory=dict)
+    forward_atr_returns: dict[int, float | None] = field(default_factory=dict)
 
 
 def evaluate_interactions_and_reactions(
@@ -55,13 +58,21 @@ def evaluate_interactions_and_reactions(
     direction: StructureDirection,
     atr_values: Sequence[float | None],
     configuration_id: str = "default",
+    *,
+    reaction_horizons: Sequence[int] = (1, 3, 5, 10, 20),
+    wick_threshold: float = 0.35,
+    min_atr_mult: float = 0.5,
 ) -> tuple[StructureMetrics, list[InteractionEpisode], list[BarInteractionEvent]]:
-    """Evaluate all interaction, rejection, and forward-excursion metrics."""
+    """Evaluate all interaction, rejection, and parameterized forward-excursion metrics."""
     total_bars = len(bars)
     if total_bars == 0 or len(geometry_series) != total_bars:
         raise ValueError("bars and geometry_series must have equal non-zero length")
+    if any(h < 1 for h in reaction_horizons):
+        raise ValueError("reaction_horizons entries must be at least 1")
 
-    # 1. Precalculate trailing 20-bar volume baselines
+    horizons = tuple(dict.fromkeys(int(h) for h in reaction_horizons))
+
+    # 1. Precalculate trailing 20-bar volume baselines strictly excluding bar i
     vol_baselines: list[float | None] = []
     for i in range(total_bars):
         if i == 0:
@@ -82,7 +93,6 @@ def evaluate_interactions_and_reactions(
         intersects = (bar.high >= geo.lower) and (bar.low <= geo.upper)
         intersects_flags.append(intersects)
 
-        # Approach side
         if i == 0:
             app_side = None
         else:
@@ -95,7 +105,6 @@ def evaluate_interactions_and_reactions(
                 app_side = "inside"
         approach_sides.append(app_side)
 
-        # Breach condition
         if direction == StructureDirection.SUPPORT:
             closed_beyond = bar.close < geo.lower
             wick_probe = (bar.low < geo.lower) and (not closed_beyond)
@@ -135,22 +144,18 @@ def evaluate_interactions_and_reactions(
         else:
             rejection_ratio = 0.0
 
-        # Volume ratio vs trailing 20 SMA
         v_base = vol_baselines[i]
         vol_ratio = (bar.volume / v_base) if (v_base and v_base > 0) else None
 
-        # Pre-event ATR for forward normalization
+        # Pre-event ATR for forward normalization (strictly prior bar)
         pre_atr = atr_values[i - 1] if i > 0 and i - 1 < len(atr_values) else None
-        if pre_atr is None and atr_values:
-            pre_atr = next((v for v in atr_values if v is not None), None)
 
-        # Forward reaction returns at 1, 3, 5 bars
         def calc_forward_return(h: int) -> tuple[float | None, float | None]:
             if i + h >= total_bars:
                 return None, None
             future_close = bars[i + h].close
             delta_price = future_close - bar.close
-            raw_return = (delta_price / bar.close) * 100.0
+            raw_return = (delta_price / bar.close) * 100.0 if bar.close > 0 else 0.0
 
             if direction == StructureDirection.SUPPORT:
                 dir_return = raw_return
@@ -162,16 +167,41 @@ def evaluate_interactions_and_reactions(
                 if app_side == "from_above":
                     dir_return = raw_return
                     dir_delta = delta_price
-                else:
+                elif app_side == "from_below":
                     dir_return = -raw_return
                     dir_delta = -delta_price
+                else:
+                    # Inside channel or bar 0: infer rail only when touching single rail unambiguously
+                    touched_lower = bar.low <= geo.lower
+                    touched_upper = bar.high >= geo.upper
+                    if touched_lower and not touched_upper:
+                        dir_return = raw_return
+                        dir_delta = delta_price
+                    elif touched_upper and not touched_lower:
+                        dir_return = -raw_return
+                        dir_delta = -delta_price
+                    else:
+                        return None, None
 
             atr_norm = (dir_delta / pre_atr) if (pre_atr and pre_atr > 0) else None
             return dir_return, atr_norm
 
-        ret_1, atr_1 = calc_forward_return(1)
-        ret_3, atr_3 = calc_forward_return(3)
-        ret_5, atr_5 = calc_forward_return(5)
+        fwd_rets: dict[int, float | None] = {}
+        fwd_atrs: dict[int, float | None] = {}
+        for h in horizons:
+            r_h, a_h = calc_forward_return(h)
+            fwd_rets[h] = r_h
+            fwd_atrs[h] = a_h
+
+        ret_1, atr_1 = fwd_rets.get(1), fwd_atrs.get(1)
+        ret_3, atr_3 = fwd_rets.get(3), fwd_atrs.get(3)
+        ret_5, atr_5 = fwd_rets.get(5), fwd_atrs.get(5)
+        if 1 not in fwd_rets:
+            ret_1, atr_1 = calc_forward_return(1)
+        if 3 not in fwd_rets:
+            ret_3, atr_3 = calc_forward_return(3)
+        if 5 not in fwd_rets:
+            ret_5, atr_5 = calc_forward_return(5)
 
         touch_events.append(
             BarInteractionEvent(
@@ -189,6 +219,8 @@ def evaluate_interactions_and_reactions(
                 atr_return_1_bar=atr_1,
                 atr_return_3_bar=atr_3,
                 atr_return_5_bar=atr_5,
+                forward_returns=fwd_rets,
+                forward_atr_returns=fwd_atrs,
             )
         )
 
@@ -199,13 +231,15 @@ def evaluate_interactions_and_reactions(
     false_breakouts = 0
     for i in range(total_bars):
         if breach_flags[i]:
-            recovered = False
-            for look_ahead in (1, 2, 3):
-                if i + look_ahead < total_bars and not breach_flags[i + look_ahead]:
-                    recovered = True
-                    break
-            if recovered:
+            if any(i + look_ahead < total_bars and not breach_flags[i + look_ahead] for look_ahead in (1, 2, 3)):
                 false_breakouts += 1
+
+    touch_false_breakouts = sum(
+        1
+        for e in touch_events
+        if e.closed_beyond
+        and any(e.bar_index + look_ahead < total_bars and not breach_flags[e.bar_index + look_ahead] for look_ahead in (1, 2, 3))
+    )
 
     # 5. Consecutive breach runs
     max_consecutive = 0
@@ -247,13 +281,43 @@ def evaluate_interactions_and_reactions(
     latest_wick = wick_ratios[-1] if wick_ratios else None
     close_breach_count = sum(1 for e in touch_events if e.closed_beyond)
     wick_probe_count = sum(1 for e in touch_events if e.wick_penetration)
-    hold_rate = (
-        (touch_count - close_breach_count) / touch_count
-        if touch_count > 0
+    hold_rate = ((touch_count - close_breach_count) / touch_count) if touch_count > 0 else None
+    rejection_hits = sum(
+        1
+        for e in touch_events
+        if e.rejection_wick_ratio >= wick_threshold and not e.closed_beyond
+    )
+    rejection_rate = (rejection_hits / touch_count) if touch_count > 0 else None
+
+    breach_follow_through_rate = (
+        (close_breach_count - touch_false_breakouts) / close_breach_count
+        if close_breach_count > 0
         else None
     )
 
-    # 8. Reaction Metrics
+    # 8. Reaction Metrics across parameterized horizons
+    horizon_med_ret: dict[int, float | None] = {}
+    horizon_med_atr: dict[int, float | None] = {}
+    multi_bounce_rate: dict[int, float | None] = {}
+
+    for h in horizons:
+        r_vals = [
+            e.forward_returns[h]
+            for e in touch_events
+            if e.forward_returns.get(h) is not None
+        ]
+        a_vals = [
+            e.forward_atr_returns[h]
+            for e in touch_events
+            if e.forward_atr_returns.get(h) is not None
+        ]
+        horizon_med_ret[h] = float(median(r_vals)) if r_vals else None
+        horizon_med_atr[h] = float(median(a_vals)) if a_vals else None
+        if a_vals:
+            multi_bounce_rate[h] = sum(1 for a in a_vals if a >= min_atr_mult) / len(a_vals)
+        else:
+            multi_bounce_rate[h] = None
+
     r1 = [e.return_1_bar for e in touch_events if e.return_1_bar is not None]
     r3 = [e.return_3_bar for e in touch_events if e.return_3_bar is not None]
     r5 = [e.return_5_bar for e in touch_events if e.return_5_bar is not None]
@@ -261,15 +325,14 @@ def evaluate_interactions_and_reactions(
     a3 = [e.atr_return_3_bar for e in touch_events if e.atr_return_3_bar is not None]
     a5 = [e.atr_return_5_bar for e in touch_events if e.atr_return_5_bar is not None]
 
-    med_r1 = float(median(r1)) if r1 else None
-    med_r3 = float(median(r3)) if r3 else None
-    med_r5 = float(median(r5)) if r5 else None
-    med_a1 = float(median(a1)) if a1 else None
-    med_a3 = float(median(a3)) if a3 else None
-    med_a5 = float(median(a5)) if a5 else None
+    med_r1 = horizon_med_ret.get(1) if 1 in horizon_med_ret else (float(median(r1)) if r1 else None)
+    med_r3 = horizon_med_ret.get(3) if 3 in horizon_med_ret else (float(median(r3)) if r3 else None)
+    med_r5 = horizon_med_ret.get(5) if 5 in horizon_med_ret else (float(median(r5)) if r5 else None)
+    med_a1 = horizon_med_atr.get(1) if 1 in horizon_med_atr else (float(median(a1)) if a1 else None)
+    med_a3 = horizon_med_atr.get(3) if 3 in horizon_med_atr else (float(median(a3)) if a3 else None)
+    med_a5 = horizon_med_atr.get(5) if 5 in horizon_med_atr else (float(median(a5)) if a5 else None)
 
-    favorable_bounces = sum(1 for ret in r3 if ret > 0)
-    fav_ratio = (favorable_bounces / len(r3)) if r3 else None
+    gt_zero_3b = (sum(1 for ret in r3 if ret > 0) / len(r3)) if r3 else None
 
     # 9. Volume Metrics
     touch_vols = [e.volume_ratio for e in touch_events if e.volume_ratio is not None]
@@ -375,6 +438,7 @@ def evaluate_interactions_and_reactions(
             median_rejection_wick_ratio=median_wick,
             latest_rejection_wick_ratio=latest_wick,
             hold_rate=hold_rate,
+            rejection_rate=rejection_rate,
         ),
         reaction=ReactionMetrics(
             horizon_1_bar_median_return_percent=med_r1,
@@ -383,7 +447,10 @@ def evaluate_interactions_and_reactions(
             horizon_1_bar_median_atr=med_a1,
             horizon_3_bar_median_atr=med_a3,
             horizon_5_bar_median_atr=med_a5,
-            favorable_bounce_ratio=fav_ratio,
+            gt_zero_reaction_ratio_3b=gt_zero_3b,
+            horizon_median_return_percent=horizon_med_ret,
+            horizon_median_atr=horizon_med_atr,
+            multi_horizon_bounce_rate=multi_bounce_rate,
         ),
         breakout=BreakoutMetrics(
             wick_penetration_count=wick_probe_count,
@@ -391,6 +458,7 @@ def evaluate_interactions_and_reactions(
             max_consecutive_breaches=max_consecutive,
             current_consecutive_breaches=latest_consecutive,
             false_breakout_count=false_breakouts,
+            breach_follow_through_rate=breach_follow_through_rate,
         ),
         volume=VolumeMetrics(
             median_volume_ratio_at_touch=med_vol_touch,
@@ -450,5 +518,4 @@ def _build_episodes(
 
     if start is not None:
         close_episode()
-
     return episodes

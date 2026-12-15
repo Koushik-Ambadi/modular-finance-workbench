@@ -1,13 +1,6 @@
 """Mathematical diagnostics for structural position, momentum, and execution auditing.
 
-Computes:
-- Configurable range percentiles across user-defined windows (e.g. 20, 60, 252 bars)
-- Moving average values & percentage distances across configurable periods (e.g. 20, 50, 200)
-- Momentum velocity across configurable lookback periods (e.g. 5, 20, 60)
-- Intrabar candle morphology (close location, lower/upper wick ratios, body ratio)
-- Volume activity ratio vs trailing baseline
-- Purely parametric threshold exceedance checks (without qualitative/emotive labels)
-- Objective execution context comparison against journal notes
+Unified on shared indicator, candle, and liquidity primitives.
 """
 
 from __future__ import annotations
@@ -22,6 +15,9 @@ from ..models import (
     StructureDirection,
     StructuralDiagnostics,
 )
+from .candles import candle_morphology
+from .indicators import compute_range_percentiles
+from .liquidity import compute_volume_ratio
 
 
 def compute_structural_diagnostics(
@@ -42,31 +38,24 @@ def compute_structural_diagnostics(
     closes = [b.close for b in bars]
     n_bars = len(closes)
 
-    # 1. Configurable Range Percentiles
-    range_positions: dict[int, float | None] = {}
-    for w in cfg.range_windows:
-        if n_bars >= 2:
-            sub = bars[-w:]
-            low_w = min(b.low for b in sub)
-            high_w = max(b.high for b in sub)
-            span_w = high_w - low_w
-            if span_w > 0:
-                pos = ((p_ref - low_w) / span_w) * 100.0
-            else:
-                pos = 50.0
-            range_positions[w] = pos
-        else:
-            range_positions[w] = None
+    # 1. Configurable Range Percentiles (strictly None when len < w or high == low)
+    rp_raw = compute_range_percentiles(bars, windows=cfg.range_windows, reference_price=p_ref)
+    range_positions: dict[int, float | None] = {
+        int(w_str): val for w_str, val in rp_raw["percentiles"].items()
+    }
 
-    # Standard convenience accessors (60-day and 252-day)
     range_pos_60 = range_positions.get(60)
-    range_pos_252 = range_positions.get(252) if n_bars >= 60 else None
+    range_pos_252 = range_positions.get(252)
 
-    window_60 = bars[-60:] if n_bars >= 60 else bars
-    high_60 = max(b.high for b in window_60)
-    low_60 = min(b.low for b in window_60)
-    dist_high_60 = ((p_ref - high_60) / high_60) * 100.0 if high_60 > 0 else 0.0
-    dist_low_60 = ((p_ref - low_60) / low_60) * 100.0 if low_60 > 0 else 0.0
+    if n_bars >= 60:
+        window_60 = bars[-60:]
+        high_60 = max(b.high for b in window_60)
+        low_60 = min(b.low for b in window_60)
+        dist_high_60 = ((p_ref - high_60) / high_60) * 100.0 if high_60 > 0 else None
+        dist_low_60 = ((p_ref - low_60) / low_60) * 100.0 if low_60 > 0 else None
+    else:
+        dist_high_60 = None
+        dist_low_60 = None
 
     # 2. Configurable Moving Averages
     sma_values: dict[int, float | None] = {}
@@ -75,7 +64,7 @@ def compute_structural_diagnostics(
         if n_bars >= period and period > 0:
             val = sum(closes[-period:]) / float(period)
             sma_values[period] = val
-            dist = ((p_ref - val) / val) * 100.0 if val > 0 else 0.0
+            dist = ((p_ref - val) / val) * 100.0 if val > 0 else None
             sma_distances[period] = dist
         else:
             sma_values[period] = None
@@ -88,7 +77,6 @@ def compute_structural_diagnostics(
     dist_sma_50 = sma_distances.get(50)
     dist_sma_200 = sma_distances.get(200)
 
-    # Purely descriptive moving average alignment
     if sma_20 and sma_50 and sma_200:
         if p_ref > sma_20 > sma_50 > sma_200:
             trend_alignment = "bullish_stacked"
@@ -115,7 +103,7 @@ def compute_structural_diagnostics(
     for m in cfg.momentum_windows:
         if n_bars >= m + 1 and m > 0:
             prior_close = closes[-m - 1]
-            mom = ((p_ref / prior_close) - 1.0) * 100.0 if prior_close > 0 else 0.0
+            mom = ((p_ref / prior_close) - 1.0) * 100.0 if prior_close > 0 else None
             momentum_percent[m] = mom
         else:
             momentum_percent[m] = None
@@ -123,33 +111,33 @@ def compute_structural_diagnostics(
     mom_5 = momentum_percent.get(5)
     mom_20 = momentum_percent.get(20)
 
-    # 4. Intrabar Candle Anatomy
-    day_range = last_bar.high - last_bar.low
-    if day_range > 0:
-        close_loc = (last_bar.close - last_bar.low) / day_range
-        lower_wick = (min(last_bar.open, last_bar.close) - last_bar.low) / day_range
-        upper_wick = (last_bar.high - max(last_bar.open, last_bar.close)) / day_range
-        body_ratio = abs(last_bar.close - last_bar.open) / day_range
-    else:
-        close_loc = 0.5
-        lower_wick = 0.0
-        upper_wick = 0.0
-        body_ratio = 0.0
+    # 4. Intrabar Candle Anatomy (zero-range returns None ratios, never fabricated defaults)
+    morph = candle_morphology(last_bar)
+    close_loc = morph.close_location
+    lower_wick = morph.lower_wick_ratio
+    upper_wick = morph.upper_wick_ratio
+    body_ratio = morph.body_ratio
 
     if structure_direction == StructureDirection.RESISTANCE:
         rejection_wick = upper_wick
     else:
         rejection_wick = lower_wick
 
-    # 5. Volume Context vs Configurable Baseline Period
-    vol_period = cfg.volume_baseline_period
-    vol_prior = [b.volume for b in bars[-vol_period - 1 : -1]]
-    vol_avg = sum(vol_prior) / len(vol_prior) if vol_prior else None
-    vol_ratio = (last_bar.volume / vol_avg) if (vol_avg and vol_avg > 0) else None
+    # 5. Volume Context strictly excluding latest bar
+    vol_info = compute_volume_ratio(bars, baseline_period=cfg.volume_baseline_period)
+    vol_ratio = vol_info["volume_ratio"]
 
     # 6. Configurable Factual Threshold Checks (Parametric)
-    primary_range = range_pos_60 if range_pos_60 is not None else (next(iter(range_positions.values())) if range_positions else None)
-    dist_atr = (abs(p_ref - structure_level) / atr_value) if (structure_level is not None and atr_value is not None and atr_value > 0) else None
+    primary_range = (
+        range_pos_60
+        if range_pos_60 is not None
+        else next((v for v in range_positions.values() if v is not None), None)
+    )
+    dist_atr = (
+        (abs(p_ref - structure_level) / atr_value)
+        if (structure_level is not None and atr_value is not None and atr_value > 0)
+        else None
+    )
 
     threshold_checks: dict[str, bool] = {
         "range_above_upper_threshold": bool(primary_range is not None and primary_range >= cfg.upper_range_threshold),
@@ -219,12 +207,11 @@ def audit_trade_entry(
 
     last_bar = bars[-1]
     day_range = last_bar.high - last_bar.low
-    eff_pct = ((entry_price - last_bar.low) / day_range) * 100.0 if day_range > 0 else 50.0
+    eff_pct = ((entry_price - last_bar.low) / day_range) * 100.0 if day_range > 0 else None
 
     premise_checks: dict[str, Any] = {}
     observations: list[str] = []
 
-    # 1. Range context observation
     if diag.range_position_60d_percent is not None:
         observations.append(
             f"Range position: Entry price {entry_price:.2f} was at {diag.range_position_60d_percent:.1f}% of the 60-bar range."
@@ -234,29 +221,30 @@ def audit_trade_entry(
             f"52-week position: Entry was at {diag.range_position_252d_percent:.1f}% of the 252-bar range."
         )
 
-    # 2. Momentum context observation
     if diag.momentum_20d_percent is not None and diag.momentum_5d_percent is not None:
         observations.append(
             f"Momentum: 20-bar return was {diag.momentum_20d_percent:+.1f}%; 5-bar return was {diag.momentum_5d_percent:+.1f}%."
         )
 
-    # 3. Execution fill efficiency
-    observations.append(
-        f"Execution fill: Price was at {eff_pct:.1f}% of entry day range (Low: {last_bar.low:.2f}, High: {last_bar.high:.2f})."
-    )
+    if eff_pct is not None:
+        observations.append(
+            f"Execution fill: Price was at {eff_pct:.1f}% of entry day range (Low: {last_bar.low:.2f}, High: {last_bar.high:.2f})."
+        )
 
-    # 4. Candle anatomy observation
-    observations.append(
-        f"Candle anatomy: Close location was {diag.intrabar_close_location * 100.0:.1f}%; lower wick ratio {diag.lower_wick_ratio:.2f}; upper wick ratio {diag.upper_wick_ratio:.2f}."
-    )
+    if (
+        diag.intrabar_close_location is not None
+        and diag.lower_wick_ratio is not None
+        and diag.upper_wick_ratio is not None
+    ):
+        observations.append(
+            f"Candle anatomy: Close location was {diag.intrabar_close_location * 100.0:.1f}%; lower wick ratio {diag.lower_wick_ratio:.2f}; upper wick ratio {diag.upper_wick_ratio:.2f}."
+        )
 
-    # 5. Volume context observation
     if diag.volume_ratio_vs_baseline is not None:
         observations.append(
             f"Volume activity: Entry bar volume was {diag.volume_ratio_vs_baseline:.2f}x trailing baseline."
         )
 
-    # 6. Structure proximity observation
     if structure_level is not None:
         dist_level = entry_price - structure_level
         dist_atr_str = f" ({dist_level / latest_atr:+.2f} ATR)" if latest_atr else ""
@@ -264,13 +252,11 @@ def audit_trade_entry(
             f"Structure proximity: Distance to level {structure_level:.2f} was {dist_level:+.2f}{dist_atr_str}."
         )
 
-    # 7. Trend posture observation
     sma20_str = f"{diag.distance_sma_20_percent:+.1f}%" if diag.distance_sma_20_percent is not None else "N/A"
     observations.append(
         f"Trend posture: Moving average alignment was '{diag.trend_alignment}' (vs 20 SMA: {sma20_str})."
     )
 
-    # Stated reason factual comparison (pure data contrast)
     if stated_reason:
         reason_lower = stated_reason.lower()
         if any(w in reason_lower for w in ("low", "bottom", "undervalued", "undervaluation")):

@@ -251,3 +251,38 @@ def test_audit_entry_configurable_diagnostics() -> None:
     assert "diagnostics" in sum_dict
     assert "threshold_exceedances" in sum_dict["diagnostics"]
 
+    compact_audit = summarize_entry_audit(res, detail_level="compact")
+    assert "factual_observations" not in compact_audit
+    assert "sma_20" not in compact_audit["diagnostics"]
+    assert "sma_values" in compact_audit["diagnostics"]
+
+
+def test_summarize_hoisted_bar_context_and_compact_dedup() -> None:
+    bars = tuple(
+        make_bar(i, 100.0, 103.0, 97.0, 101.0)
+        for i in range(30)
+    )
+    s1 = HorizontalStructure("h-sup", StructureDirection.SUPPORT, 98.0)
+    s2 = ZoneStructure("z-sup", StructureDirection.SUPPORT, 97.5, 98.5)
+    s3 = HorizontalStructure("h-res", StructureDirection.RESISTANCE, 115.0)
+
+    req_single = AnalysisRequest(symbol="TEST", timeframe="1h", structure=s1, bars=bars)
+    res_single = analyze(req_single)
+    compact_single = summarize(req_single, res_single, detail_level="compact", legacy_compat=False)
+    assert "observations" not in compact_single
+    assert "bar_context" in compact_single
+    assert "structural_diagnostics" not in compact_single
+    assert "gt_zero_reaction_ratio_3b" in compact_single["rejection_and_bounce"]["forward_reactions"]
+    assert "favorable_bounce_ratio" not in compact_single["rejection_and_bounce"]["forward_reactions"]
+
+    req_multi = AnalysisRequest(symbol="TEST", timeframe="1h", structures=(s1, s2, s3), bars=bars)
+    res_multi = analyze_multi(req_multi)
+    assert res_multi.bar_context is not None
+    compact_multi = summarize_multi(res_multi, detail_level="compact", legacy_compat=False)
+    assert compact_multi["bar_context"] is not None
+    for s_entry in compact_multi["structures"]:
+        assert "structural_diagnostics" not in s_entry
+        assert "favorable_bounce_ratio" not in s_entry["rejection_and_bounce"]
+        assert "gt_zero_reaction_ratio_3b" in s_entry["rejection_and_bounce"]
+
+
