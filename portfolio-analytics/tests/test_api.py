@@ -177,3 +177,50 @@ def test_one_failed_symbol_keeps_available_portfolio_analytics(tmp_path: Path) -
             item["symbol"] == "SUNPHARMA.NS" and item["cache_status"] == "error"
             for item in snapshot["market_data"]
         )
+
+
+def test_web_ui_gateway_decoupling_health_and_cli_config(tmp_path: Path) -> None:
+    from quant_portfolio_analytics.cli import ServerConfig as QpaServerConfig
+    from quant_portfolio_analytics.cli import get_server_config as get_qpa_server_config
+
+    assert get_qpa_server_config({}) == QpaServerConfig(
+        host="127.0.0.1",
+        port=8766,
+        root_path="",
+        proxy_headers=True,
+        forwarded_allow_ips="127.0.0.1",
+    )
+    custom = get_qpa_server_config(
+        {
+            "QPA_HOST": "0.0.0.0",
+            "QPA_PORT": "8766",
+            "QPA_ROOT_PATH": "portfolio/",
+            "QPA_PROXY_HEADERS": "false",
+            "QPA_FORWARDED_ALLOW_IPS": "*",
+        }
+    )
+    assert custom == QpaServerConfig(
+        host="0.0.0.0",
+        port=8766,
+        root_path="/portfolio",
+        proxy_headers=False,
+        forwarded_allow_ips="*",
+    )
+
+    app = create_app(Settings(database_path=tmp_path / "std.sqlite3"), FakeProvider(), seed_demo=False)
+    with TestClient(app) as client:
+        root_health = client.get("/health")
+        assert root_health.status_code == 200
+        assert root_health.json()["status"] == "ok"
+        assert root_health.json()["service"] == "quant-portfolio-analytics"
+
+        api_health = client.get("/api/health")
+        assert api_health.status_code == 200
+        assert api_health.json()["status"] == "ok"
+
+        app_js = client.get("/static/app.js")
+        assert app_js.status_code == 200
+        assert "/finance" not in app_js.text
+
+        legacy_proxy_mount = client.get("/finance/static/app.js")
+        assert legacy_proxy_mount.status_code == 404

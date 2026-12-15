@@ -10,6 +10,15 @@ PACKAGE_DIR = Path(__file__).resolve().parent
 PROJECT_DIR = PACKAGE_DIR.parent.parent
 
 
+def _normalize_root_path(raw: str | None) -> str:
+    if not raw:
+        return ""
+    cleaned = raw.strip().rstrip("/")
+    if not cleaned or cleaned == "/":
+        return ""
+    return cleaned if cleaned.startswith("/") else f"/{cleaned}"
+
+
 @dataclass(frozen=True, slots=True)
 class Settings:
     database_path: Path
@@ -18,6 +27,7 @@ class Settings:
     default_risk_free_rate: float = 0.06
     default_confidence_level: float = 0.95
     periods_per_year: int = 252
+    root_path: str = ""
 
 
 def get_settings() -> Settings:
@@ -27,4 +37,5 @@ def get_settings() -> Settings:
         if configured
         else PROJECT_DIR / "data" / "portfolio-analytics.sqlite3"
     )
-    return Settings(database_path=database_path.resolve())
+    root_path = _normalize_root_path(os.getenv("QPA_ROOT_PATH"))
+    return Settings(database_path=database_path.resolve(), root_path=root_path)

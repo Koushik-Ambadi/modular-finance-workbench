@@ -76,6 +76,7 @@ def create_app(
         title="Portfolio Analytics API",
         version=__version__,
         description="Facts-first portfolio and benchmark analytics; no trade recommendations.",
+        root_path=runtime_settings.root_path,
         lifespan=lifespan,
     )
     application.state.service = service
@@ -83,14 +84,13 @@ def create_app(
     @application.middleware("http")
     async def add_no_cache_headers(request, call_next):
         response = await call_next(request)
-        if request.url.path.startswith("/static") or request.url.path == "/":
+        if request.url.path.startswith("/static") or request.url.path in {"/", "/index.html"}:
             response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
             response.headers["Pragma"] = "no-cache"
             response.headers["Expires"] = "0"
         return response
 
     application.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
-    application.mount("/finance/static", StaticFiles(directory=STATIC_DIR), name="finance_static")
 
     @application.get("/", include_in_schema=False)
     def dashboard() -> FileResponse:
@@ -102,6 +102,14 @@ def create_app(
     @application.get("/methodology", include_in_schema=False)
     def methodology() -> FileResponse:
         return FileResponse(DOCS_DIR / "metrics.md", media_type="text/markdown")
+
+    @application.get("/health", include_in_schema=False)
+    def root_health() -> dict[str, str]:
+        return {
+            "status": "ok",
+            "service": "quant-portfolio-analytics",
+            "version": __version__,
+        }
 
     @application.get("/api/health")
     def health() -> dict[str, str]:

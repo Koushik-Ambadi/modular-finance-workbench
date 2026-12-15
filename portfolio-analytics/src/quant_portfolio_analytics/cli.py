@@ -9,14 +9,31 @@ from dataclasses import dataclass
 import uvicorn
 
 
+from .config import _normalize_root_path
+
+
+def _parse_bool(raw: str | None, default: bool = True) -> bool:
+    if raw is None or not raw.strip():
+        return default
+    lowered = raw.strip().lower()
+    if lowered in {"1", "true", "yes", "on"}:
+        return True
+    if lowered in {"0", "false", "no", "off"}:
+        return False
+    raise ValueError("QPA_PROXY_HEADERS must be a boolean")
+
+
 @dataclass(frozen=True, slots=True)
 class ServerConfig:
     host: str = "127.0.0.1"
     port: int = 8766
+    root_path: str = ""
+    proxy_headers: bool = True
+    forwarded_allow_ips: str = "127.0.0.1"
 
 
 def get_server_config(environ: Mapping[str, str] | None = None) -> ServerConfig:
-    """Read and validate bind settings used by local and container launches."""
+    """Read and validate bind settings used by local and reverse-proxied launches."""
     values = os.environ if environ is None else environ
     host = values.get("QPA_HOST", "127.0.0.1").strip()
     if not host:
@@ -27,7 +44,16 @@ def get_server_config(environ: Mapping[str, str] | None = None) -> ServerConfig:
         raise ValueError("QPA_PORT must be an integer") from exc
     if not 1 <= port <= 65535:
         raise ValueError("QPA_PORT must be between 1 and 65535")
-    return ServerConfig(host=host, port=port)
+    root_path = _normalize_root_path(values.get("QPA_ROOT_PATH"))
+    proxy_headers = _parse_bool(values.get("QPA_PROXY_HEADERS"), default=True)
+    forwarded_allow_ips = values.get("QPA_FORWARDED_ALLOW_IPS", "127.0.0.1").strip() or "127.0.0.1"
+    return ServerConfig(
+        host=host,
+        port=port,
+        root_path=root_path,
+        proxy_headers=proxy_headers,
+        forwarded_allow_ips=forwarded_allow_ips,
+    )
 
 
 def main() -> None:
@@ -36,6 +62,9 @@ def main() -> None:
         "quant_portfolio_analytics.api:app",
         host=config.host,
         port=config.port,
+        root_path=config.root_path,
+        proxy_headers=config.proxy_headers,
+        forwarded_allow_ips=config.forwarded_allow_ips,
         reload=False,
         workers=1,
     )

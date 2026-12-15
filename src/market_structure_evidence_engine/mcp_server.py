@@ -98,6 +98,22 @@ Read 'methodology://metrics-catalog' and 'methodology://assumptions-and-limitati
 """
 
 
+def _normalize_mount_path(raw: str, default: str = "/mcp") -> str:
+    cleaned = raw.strip()
+    if not cleaned:
+        return default
+    if not cleaned.startswith("/"):
+        cleaned = f"/{cleaned}"
+    cleaned = cleaned.rstrip("/")
+    return cleaned or "/"
+
+
+def _parse_csv_tuple(raw: str | None) -> tuple[str, ...]:
+    if not raw:
+        return ()
+    return tuple(item.strip() for item in raw.split(",") if item.strip())
+
+
 @dataclass(frozen=True, slots=True)
 class ServerConfig:
     """Network and transport settings for the thin MCP adapter."""
@@ -105,6 +121,9 @@ class ServerConfig:
     transport: str = "stdio"
     host: str = "127.0.0.1"
     port: int = 8765
+    mcp_path: str = "/mcp"
+    allowed_hosts: tuple[str, ...] = ()
+    allowed_origins: tuple[str, ...] = ()
 
 
 def get_server_config(environ: Mapping[str, str] | None = None) -> ServerConfig:
@@ -125,7 +144,18 @@ def get_server_config(environ: Mapping[str, str] | None = None) -> ServerConfig:
     if not 1 <= port <= 65535:
         raise ValueError("MSEE_PORT must be between 1 and 65535")
 
-    return ServerConfig(transport=transport, host=host, port=port)
+    mcp_path = _normalize_mount_path(values.get("MSEE_MCP_PATH", "/mcp"), default="/mcp")
+    allowed_hosts = _parse_csv_tuple(values.get("MSEE_ALLOWED_HOSTS"))
+    allowed_origins = _parse_csv_tuple(values.get("MSEE_ALLOWED_ORIGINS"))
+
+    return ServerConfig(
+        transport=transport,
+        host=host,
+        port=port,
+        mcp_path=mcp_path,
+        allowed_hosts=allowed_hosts,
+        allowed_origins=allowed_origins,
+    )
 
 
 def _bars_db_path() -> Path:
@@ -537,14 +567,41 @@ def create_server(
         ) from exc
 
     runtime = config or ServerConfig()
+    transport_security = None
+    if runtime.allowed_hosts or runtime.allowed_origins:
+        from mcp.server.transport_security import TransportSecuritySettings
+
+        default_hosts = ["127.0.0.1:*", "localhost:*", "[::1]:*"]
+        default_origins = ["http://127.0.0.1:*", "http://localhost:*", "http://[::1]:*"]
+        transport_security = TransportSecuritySettings(
+            enable_dns_rebinding_protection=True,
+            allowed_hosts=list(dict.fromkeys([*default_hosts, *runtime.allowed_hosts])),
+            allowed_origins=list(dict.fromkeys([*default_origins, *runtime.allowed_origins])),
+        )
+
     server = FastMCP(
         "modular-finance-market-structure",
         instructions=SERVER_INSTRUCTIONS,
         host=runtime.host,
         port=runtime.port,
+        streamable_http_path=runtime.mcp_path,
         stateless_http=True,
         json_response=True,
+        transport_security=transport_security,
     )
+
+    @server.custom_route("/health", methods=["GET"], include_in_schema=False)
+    async def health_check(_request: Any) -> Any:
+        from starlette.responses import JSONResponse
+
+        return JSONResponse(
+            {
+                "status": "ok",
+                "service": "market-structure-evidence-engine",
+                "transport": runtime.transport,
+                "mcp_path": runtime.mcp_path,
+            }
+        )
 
     def _get_backend() -> PortfolioBackend:
         return backend if backend is not None else resolve_portfolio_backend()

@@ -15,7 +15,10 @@ const state = {
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => document.querySelectorAll(selector);
-const basePath = window.location.pathname.startsWith("/finance") ? "/finance" : "";
+const resolvedBasePath = window.location.pathname
+  .replace(/\/index\.html$/, "")
+  .replace(/\/+$/, "");
+const basePath = resolvedBasePath === "/" ? "" : resolvedBasePath;
 
 const api = async (path, options = {}) => {
   const cleanPath = path.startsWith("/") ? path : `/${path}`;

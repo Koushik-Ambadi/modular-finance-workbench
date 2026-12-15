@@ -315,5 +315,50 @@ def test_mcp_record_portfolio_exit(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     assert len(ctx_after["sales"]) == 1
 
 
+def test_http_server_config_proxy_and_path_standardization() -> None:
+    cfg = get_server_config(
+        {
+            "MSEE_TRANSPORT": "streamable-http",
+            "MSEE_HOST": "127.0.0.1",
+            "MSEE_PORT": "8765",
+            "MSEE_MCP_PATH": "mcp/",
+            "MSEE_ALLOWED_HOSTS": "tunnel.example.com, mcp.example.com",
+            "MSEE_ALLOWED_ORIGINS": "https://tunnel.example.com",
+        }
+    )
+    assert cfg == ServerConfig(
+        transport="streamable-http",
+        host="127.0.0.1",
+        port=8765,
+        mcp_path="/mcp",
+        allowed_hosts=("tunnel.example.com", "mcp.example.com"),
+        allowed_origins=("https://tunnel.example.com",),
+    )
+
+
+def test_mcp_streamable_http_health_and_path_mount() -> None:
+    from starlette.testclient import TestClient
+
+    cfg = ServerConfig(
+        transport="streamable-http",
+        host="127.0.0.1",
+        port=8765,
+        mcp_path="/mcp",
+        allowed_hosts=("tunnel.example.com",),
+    )
+    server = create_server(config=cfg)
+    app = server.streamable_http_app()
+    with TestClient(app) as client:
+        res = client.get("/health")
+        assert res.status_code == 200
+        assert res.json() == {
+            "status": "ok",
+            "service": "market-structure-evidence-engine",
+            "transport": "streamable-http",
+            "mcp_path": "/mcp",
+        }
+
+
+
 
 
