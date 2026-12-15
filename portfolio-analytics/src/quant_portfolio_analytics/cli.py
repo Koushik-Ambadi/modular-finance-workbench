@@ -26,7 +26,7 @@ def _parse_bool(raw: str | None, default: bool = True) -> bool:
 @dataclass(frozen=True, slots=True)
 class ServerConfig:
     host: str = "127.0.0.1"
-    port: int = 8766
+    port: int = 8785
     root_path: str = ""
     proxy_headers: bool = True
     forwarded_allow_ips: str = "127.0.0.1"
@@ -39,7 +39,7 @@ def get_server_config(environ: Mapping[str, str] | None = None) -> ServerConfig:
     if not host:
         raise ValueError("QPA_HOST must not be empty")
     try:
-        port = int(values.get("QPA_PORT", "8766"))
+        port = int(values.get("QPA_PORT", "8785"))
     except ValueError as exc:
         raise ValueError("QPA_PORT must be an integer") from exc
     if not 1 <= port <= 65535:
@@ -56,8 +56,22 @@ def get_server_config(environ: Mapping[str, str] | None = None) -> ServerConfig:
     )
 
 
+def _ensure_stdio_streams() -> None:
+    """Guard against ``pythonw.exe`` / windowless hosts where stdout/stderr are None."""
+    import sys
+
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")
+
+
 def main() -> None:
+    import sys
+
+    _ensure_stdio_streams()
     config = get_server_config()
+    use_colors = bool(getattr(sys.stdout, "isatty", lambda: False)())
     uvicorn.run(
         "quant_portfolio_analytics.api:app",
         host=config.host,
@@ -65,6 +79,7 @@ def main() -> None:
         root_path=config.root_path,
         proxy_headers=config.proxy_headers,
         forwarded_allow_ips=config.forwarded_allow_ips,
+        use_colors=use_colors,
         reload=False,
         workers=1,
     )

@@ -2139,7 +2139,18 @@ Verification Checklist:
     return server
 
 
+def _ensure_stdio_streams() -> None:
+    """Guard against ``pythonw.exe`` / windowless hosts where stdout/stderr are None."""
+    import sys
+
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")
+
+
 def main() -> None:
+    _ensure_stdio_streams()
     config = get_server_config()
     create_server(config).run(transport=config.transport)
 

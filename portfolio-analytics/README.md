@@ -25,8 +25,8 @@ python -m venv .venv
 .\.venv\Scripts\portfolio-dashboard.exe
 ```
 
-Open <http://127.0.0.1:8766>. OpenAPI is at
-<http://127.0.0.1:8766/docs>. The default database is
+Open <http://127.0.0.1:8785>. OpenAPI is at
+<http://127.0.0.1:8785/docs>. The default database is
 `data/portfolio-analytics.sqlite3`; override it with `QPA_DB_PATH`.
 Override the bind address and port with `QPA_HOST` and `QPA_PORT`. Keep
 `127.0.0.1` for local use; use `0.0.0.0` only inside the intended container or

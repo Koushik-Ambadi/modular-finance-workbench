@@ -185,7 +185,7 @@ def test_web_ui_gateway_decoupling_health_and_cli_config(tmp_path: Path) -> None
 
     assert get_qpa_server_config({}) == QpaServerConfig(
         host="127.0.0.1",
-        port=8766,
+        port=8785,
         root_path="",
         proxy_headers=True,
         forwarded_allow_ips="127.0.0.1",
@@ -193,7 +193,7 @@ def test_web_ui_gateway_decoupling_health_and_cli_config(tmp_path: Path) -> None
     custom = get_qpa_server_config(
         {
             "QPA_HOST": "0.0.0.0",
-            "QPA_PORT": "8766",
+            "QPA_PORT": "8785",
             "QPA_ROOT_PATH": "portfolio/",
             "QPA_PROXY_HEADERS": "false",
             "QPA_FORWARDED_ALLOW_IPS": "*",
@@ -201,7 +201,7 @@ def test_web_ui_gateway_decoupling_health_and_cli_config(tmp_path: Path) -> None
     )
     assert custom == QpaServerConfig(
         host="0.0.0.0",
-        port=8766,
+        port=8785,
         root_path="/portfolio",
         proxy_headers=False,
         forwarded_allow_ips="*",

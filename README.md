@@ -38,8 +38,8 @@ No Docker or administrator access is required for the local setup (repository sl
 2. Run `start-both.bat`. It opens one window per service layer and supervises each
    process; an abnormal exit is retried with a 2-to-30-second backoff:
    - **MCP Service Layer (`market-structure-evidence-engine`)**: `http://127.0.0.1:8765/mcp` (Streamable HTTP) and `http://127.0.0.1:8765/health` (readiness).
-   - **Web UI & REST API Layer (`quant-portfolio-analytics`)**: `http://127.0.0.1:8766/` (Web UI), `http://127.0.0.1:8766/api/...` (REST JSON), `http://127.0.0.1:8766/docs` (OpenAPI), and `http://127.0.0.1:8766/health` (readiness).
-3. Optional cross-service HTTP delegation: set `PORTFOLIO_API_URL=http://127.0.0.1:8766`
+   - **Web UI & REST API Layer (`quant-portfolio-analytics`)**: `http://127.0.0.1:8785/` (Web UI), `http://127.0.0.1:8785/api/...` (REST JSON), `http://127.0.0.1:8785/docs` (OpenAPI), and `http://127.0.0.1:8785/health` (readiness).
+3. Optional cross-service HTTP delegation: set `PORTFOLIO_API_URL=http://127.0.0.1:8785`
    for MCP HTTP delegation and `MSEE_BARS_DB_PATH` for an explicit bar-store cache path.
 4. External public tunnel and reverse-proxy routing live in a separate dedicated proxy
    project. Both local services remain gateway-agnostic and support standard `root_path`,

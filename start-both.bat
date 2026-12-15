@@ -11,6 +11,6 @@ if not exist "%WORKBENCH_ROOT%\start-structure.bat" (
   exit /b 1
 )
 start "Market Structure MCP - port 8765" cmd.exe /k call "%WORKBENCH_ROOT%\start-structure.bat"
-start "Portfolio Analytics Web UI - port 8766" cmd.exe /k call "%WORKBENCH_ROOT%\start-portfolio.bat"
+start "Portfolio Analytics Web UI - port 8785" cmd.exe /k call "%WORKBENCH_ROOT%\start-portfolio.bat"
 echo Started both applications in separate windows.
 exit /b 0

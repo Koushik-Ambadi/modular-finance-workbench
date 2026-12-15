@@ -30,7 +30,7 @@ while ($true) {
     }
     else {
         if (-not $env:QPA_HOST) { $env:QPA_HOST = "127.0.0.1" }
-        if (-not $env:QPA_PORT) { $env:QPA_PORT = "8766" }
+        if (-not $env:QPA_PORT) { $env:QPA_PORT = "8785" }
         if ($null -eq $env:QPA_ROOT_PATH) { $env:QPA_ROOT_PATH = "" }
         if (-not $env:QPA_DB_PATH) {
             $env:QPA_DB_PATH = Join-Path $root "portfolio-analytics\data\portfolio-analytics.sqlite3"
