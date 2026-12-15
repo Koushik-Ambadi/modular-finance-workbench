@@ -22,17 +22,21 @@ while ($true) {
         if (-not $env:MSEE_TRANSPORT) { $env:MSEE_TRANSPORT = "streamable-http" }
         if (-not $env:MSEE_HOST) { $env:MSEE_HOST = "127.0.0.1" }
         if (-not $env:MSEE_PORT) { $env:MSEE_PORT = "8765" }
-        Write-Host "Starting Structure MCP at http://$($env:MSEE_HOST):$($env:MSEE_PORT)/mcp"
+        if (-not $env:MSEE_MCP_PATH) { $env:MSEE_MCP_PATH = "/mcp" }
+        $mcpUrl = "http://$($env:MSEE_HOST):$($env:MSEE_PORT)$($env:MSEE_MCP_PATH)"
+        Write-Host "Starting Market Structure MCP at $mcpUrl (health: http://$($env:MSEE_HOST):$($env:MSEE_PORT)/health)"
         $startedAt = Get-Date
         & $python -m market_structure_evidence_engine.mcp_server
     }
     else {
         if (-not $env:QPA_HOST) { $env:QPA_HOST = "127.0.0.1" }
-        if (-not $env:QPA_PORT) { $env:QPA_PORT = "8785" }
+        if (-not $env:QPA_PORT) { $env:QPA_PORT = "8766" }
+        if ($null -eq $env:QPA_ROOT_PATH) { $env:QPA_ROOT_PATH = "" }
         if (-not $env:QPA_DB_PATH) {
             $env:QPA_DB_PATH = Join-Path $root "portfolio-analytics\data\portfolio-analytics.sqlite3"
         }
-        Write-Host "Starting Portfolio dashboard at http://$($env:QPA_HOST):$($env:QPA_PORT)"
+        $webUrl = "http://$($env:QPA_HOST):$($env:QPA_PORT)/"
+        Write-Host "Starting Portfolio Analytics Web UI & API at $webUrl (API: /api/*, health: /health)"
         $startedAt = Get-Date
         & $python -m quant_portfolio_analytics.cli
     }

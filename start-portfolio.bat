@@ -3,7 +3,7 @@ setlocal
 if defined FINANCE_WORKBENCH_ROOT (
   set "WORKBENCH_ROOT=%FINANCE_WORKBENCH_ROOT%"
 ) else (
-  set "WORKBENCH_ROOT=D:\STRUCTURAL EVALUATION ENGINE"
+  for %%I in ("%~dp0.") do set "WORKBENCH_ROOT=%%~fI"
 )
 if not exist "%WORKBENCH_ROOT%\scripts\windows\supervise-app.ps1" (
   echo Workbench not found at "%WORKBENCH_ROOT%".

@@ -1,8 +1,8 @@
 # Project-Specific Rules
 
 - Status: living
-- Project identity: Modular Finance Analytics Workbench (umbrella); independent market-structure and portfolio products
-- Last reviewed: 2026-12-01
+- Project identity: Modular Finance Analytics Workbench (`modular-finance-workbench` umbrella); independent market-structure MCP and portfolio Web UI/API products
+- Last reviewed: 2026-12-15
 - Higher-priority instructions: system, developer, and repository-host instructions take precedence.
 - Reset policy: preserve this project's rules only for this project; review explicitly when its identity changes.
 
@@ -118,3 +118,14 @@
 - Rationale: downstream agents need complete but concise evidence that can be inspected and passed onward.
 - Verification: inspect MCP schemas and representative payloads for field ownership, provenance, compactness, and absence of decision labels.
 - Related: `docs/mcp-server.md`, `docs/metrics/structure-evidence-catalog.md`
+
+### PRJ-009 — Separate service layers from external tunnel & reverse-proxy routing
+
+- Status: active
+- Added: 2026-12-15T22:46:00+05:30
+- Source: project-owner direction on reverse-proxy/tunnel separation and endpoint standardization, 2026-12-15
+- Applies to: `src/market_structure_evidence_engine/mcp_server.py`, `portfolio-analytics/`, `config/`, `scripts/`, and launchers
+- Rule: keep the MCP layer (`127.0.0.1:8765`, `/mcp`, `/health`) and Web UI + REST API layer (`127.0.0.1:8766`, `/`, `/static/*`, `/api/*`, `/health`) strictly independent from external public tunnel or reverse-proxy routing. Services must never hardcode gateway-specific prefixes (such as `/finance/*`) in FastAPI mounts, MCP docs, or frontend JavaScript; support optional explicit `QPA_ROOT_PATH`, `QPA_PROXY_HEADERS`, `MSEE_MCP_PATH`, `MSEE_ALLOWED_HOSTS`, and `MSEE_ALLOWED_ORIGINS` env configuration instead. Default ports, launcher titles, `.env.example`, and documentation must remain synchronized.
+- Rationale: a dedicated external project owns public tunneling and reverse-proxy routing; decoupling services keeps local loopback operation, container deployments, and proxy routing clean and portable.
+- Verification: verify `GET /health` on both services, default port `8765` / `8766` consistency, dynamic root resolution in `*.bat` launchers, and absence of hardcoded gateway prefixes in source files.
+- Related: `config/runtime.env.example`, `docs/mcp-server.md`, `skills/project-lifecycle-governance/references/engineering/service-endpoints-and-proxy-boundaries.md`

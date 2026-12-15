@@ -1,8 +1,8 @@
 # Market-structure MCP tool contract
 
-Status: composable 19-tool MCP adapter supporting metric discovery, parameterized metric/group queries, unified multi-geometry structure evaluation with hoisted `bar_context`, conditional excursions, cross-market commodity parity, position payoff ladders, active portfolio structure scanning, and PRJ-006 delegated portfolio/alert/feedback tools. Exposed via stdio, local Streamable HTTP (`127.0.0.1:8765/mcp`), and reverse proxy gateway at `/finance/mcp`.
+Status: composable 19-tool MCP adapter supporting metric discovery, parameterized metric/group queries, unified multi-geometry structure evaluation with hoisted `bar_context`, conditional excursions, cross-market commodity parity, position payoff ladders, active portfolio structure scanning, and PRJ-006 delegated portfolio/alert/feedback tools. Exposed via stdio or local Streamable HTTP (`http://127.0.0.1:8765/mcp`, health probe at `/health`). Public ingress and reverse-proxy routing are handled by the separate dedicated tunnel/reverse-proxy project.
 Created: 2026-11-07
-Updated: 2026-12-01
+Updated: 2026-12-15
 Update trigger: tool inputs, output schema, backend boundary, or transport behavior changes.
 Source of truth for: MCP boundary, tool signatures, bar-store provenance, and compact response shape.
 Does not own: metric formulas (see `docs/metrics/`) or portfolio accounting internals (`portfolio-analytics/`).
@@ -74,8 +74,9 @@ All 13 legacy MCP tool names remain registered and functional:
 - **Resources:** `methodology://metrics-catalog`, `methodology://assumptions-and-limitations`
 - **Prompts:** `evaluate_structure_evidence(symbol, timeframe)`, `critique_trade_decision(symbol, decision, price, rationale)`
 
-## Transport & Gateway Connectivity
+## Transport & Service Boundary
 
-1. **Stdio**: Direct subprocess launch (`market-structure-mcp`).
-2. **Local Streamable HTTP**: Loopback listener on `http://127.0.0.1:8765/mcp` (`MSEE_TRANSPORT=streamable-http`).
-3. **Reverse Proxy Gateway**: Exposed through PersonalAssistant's edge gateway on `port 8766` at `/finance/mcp` with Bearer token authentication.
+1. **Stdio**: Direct subprocess launch (`market-structure-mcp` with `MSEE_TRANSPORT=stdio`).
+2. **Local Streamable HTTP**: Loopback listener on `http://127.0.0.1:8765/mcp` (`MSEE_TRANSPORT=streamable-http`, `MSEE_HOST=127.0.0.1`, `MSEE_PORT=8765`, `MSEE_MCP_PATH=/mcp`) plus `GET /health` readiness endpoint.
+3. **External Reverse Proxy / Public Tunnel**: Routed exclusively by the separate dedicated tunnel/reverse-proxy project to `127.0.0.1:8765` (with optional `MSEE_ALLOWED_HOSTS` / `MSEE_ALLOWED_ORIGINS` env allowlists when public `Host` / `Origin` headers are forwarded). No gateway-specific path prefix is embedded in this MCP package.
+4. **Companion Web UI & REST Service Separation**: `quant-portfolio-analytics` runs independently on `http://127.0.0.1:8766/` (`UI`), `/api/*` (`REST`), `/docs` (`OpenAPI`), and `/health`. Set `PORTFOLIO_API_URL=http://127.0.0.1:8766` when delegating MCP portfolio/alert/feedback calls over loopback HTTP.
