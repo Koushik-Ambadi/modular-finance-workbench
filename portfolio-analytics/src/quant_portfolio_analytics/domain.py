@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
+import math
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 def _normalized_symbol(value: str) -> str:
@@ -179,6 +180,30 @@ class AlertCreate(ContractModel):
     def normalize_symbol(cls, value: str) -> str:
         return _normalized_symbol(value)
 
+    @field_validator("target_value")
+    @classmethod
+    def validate_target_value(cls, value: float) -> float:
+        if not math.isfinite(value) or value <= 0:
+            raise ValueError("target_value must be a finite number greater than zero")
+        return value
+
+    @field_validator("secondary_value")
+    @classmethod
+    def validate_secondary_value(cls, value: float | None) -> float | None:
+        if value is not None and (not math.isfinite(value) or value < 0):
+            raise ValueError("secondary_value must be a finite non-negative number")
+        return value
+
+    @model_validator(mode="after")
+    def validate_trigger_parameters(self) -> AlertCreate:
+        if self.trigger_type == "consecutive_breaches":
+            if self.secondary_value is not None and self.secondary_value < 1:
+                raise ValueError("consecutive_breaches requires secondary_value >= 1")
+        elif self.trigger_type == "volume_spike":
+            if self.secondary_value is not None and self.secondary_value < 2:
+                raise ValueError("volume_spike requires secondary_value >= 2")
+        return self
+
 
 class AlertUpdate(ContractModel):
     status: AlertStatus | None = None
@@ -187,6 +212,20 @@ class AlertUpdate(ContractModel):
     action_message: str | None = Field(default=None, min_length=1, max_length=1000)
     severity: AlertSeverity | None = None
     metadata: dict[str, Any] | None = None
+
+    @field_validator("target_value")
+    @classmethod
+    def validate_target_value(cls, value: float | None) -> float | None:
+        if value is not None and (not math.isfinite(value) or value <= 0):
+            raise ValueError("target_value must be a finite number greater than zero")
+        return value
+
+    @field_validator("secondary_value")
+    @classmethod
+    def validate_secondary_value(cls, value: float | None) -> float | None:
+        if value is not None and (not math.isfinite(value) or value < 0):
+            raise ValueError("secondary_value must be a finite non-negative number")
+        return value
 
 
 class Alert(AlertCreate):
@@ -214,6 +253,10 @@ class DividendCreate(ContractModel):
     @classmethod
     def normalize_symbol(cls, value: str) -> str:
         return _normalized_symbol(value)
+
+
+class DividendUpdate(DividendCreate):
+    pass
 
 
 class Dividend(DividendCreate):

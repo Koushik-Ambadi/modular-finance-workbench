@@ -121,13 +121,13 @@ const METRIC_HINTS = {
   },
   "annualized-volatility": {
     title: "Annualized Volatility",
-    hint: "Sample standard deviation of daily log returns annualized by multiplying by sqrt(252).",
-    interpretation: "Measures statistical dispersion of daily portfolio returns around the sample mean."
+    hint: "Sample standard deviation of daily simple returns annualized by multiplying by sqrt(252) (ddof=1).",
+    interpretation: "Measures statistical dispersion of daily simple returns around the sample mean."
   },
   "downside-deviation": {
     title: "Downside Deviation",
-    hint: "Root mean square of negative return deviations below the target (MAR = 0): sqrt(mean(min(0, r_t)^2)) * sqrt(252).",
-    interpretation: "Direct risk denominator for the Sortino ratio; quantifies dispersion of negative returns only."
+    hint: "Root mean square of return shortfalls below the daily risk-free rate target (MAR = (1 + R_f)^(1/252) - 1): sqrt(mean(min(0, r_t - MAR_daily)^2)) * sqrt(252).",
+    interpretation: "Direct risk denominator for the Sortino ratio; quantifies dispersion of returns below the daily risk-free target."
   },
   "maximum-drawdown": {
     title: "Maximum Drawdown",
@@ -146,7 +146,7 @@ const METRIC_HINTS = {
   },
   "historical-cvar": {
     title: "Conditional Value at Risk (95% CVaR)",
-    hint: "Empirical arithmetic mean of daily returns strictly below the 5th percentile VaR cutoff: E[R | R < VaR_0.95].",
+    hint: "Empirical arithmetic mean loss magnitude of daily returns at or below the 5th percentile VaR cutoff: -mean(R | R <= -VaR_0.95).",
     interpretation: "Quantifies conditional mean loss magnitude in the lower 5% tail of historical returns."
   },
   "beta": {
@@ -186,13 +186,13 @@ const METRIC_HINTS = {
   },
   "up-capture": {
     title: "Up-Market Capture Ratio",
-    hint: "Compound portfolio return divided by compound benchmark return during sessions where benchmark return > 0.",
-    interpretation: "Ratio > 100% indicates portfolio compound return exceeded benchmark compound return during rising sessions."
+    hint: "Arithmetic mean portfolio daily return divided by arithmetic mean benchmark daily return during sessions where benchmark return > 0.",
+    interpretation: "Ratio > 100% indicates arithmetic mean portfolio return exceeded arithmetic mean benchmark return on positive benchmark sessions."
   },
   "down-capture": {
     title: "Down-Market Capture Ratio",
-    hint: "Compound portfolio return divided by compound benchmark return during sessions where benchmark return < 0.",
-    interpretation: "Ratio < 100% indicates portfolio compound decline was less severe than benchmark compound decline."
+    hint: "Arithmetic mean portfolio daily return divided by arithmetic mean benchmark daily return during sessions where benchmark return < 0.",
+    interpretation: "Ratio < 100% indicates arithmetic mean portfolio decline was smaller in magnitude than arithmetic mean benchmark decline on negative benchmark sessions."
   },
   "active-hit-rate": {
     title: "Active Daily Hit Rate",
@@ -206,8 +206,8 @@ const METRIC_HINTS = {
   },
   "stress-alpha-5pct": {
     title: "Tail Stress Alpha (Worst 5% Benchmark Days)",
-    hint: "Mean active return differential on the 5% worst single-day drops of the benchmark index.",
-    interpretation: "Measures active return divergence under extreme benchmark stress conditions."
+    hint: "Annualized mean CAPM regression residual (alpha_t = r_t - [rf_d + Beta * (b_t - rf_d)]) * 252 on the 5% worst single-day benchmark returns.",
+    interpretation: "Measures annualized CAPM residual differential under extreme benchmark downside sessions."
   }
 };
 
@@ -333,7 +333,7 @@ async function loadSelected(force = false) {
 }
 
 function renderHeader() {
-  $("#topbarEyebrow").textContent = state.view === "consolidated" ? "Net worth intelligence / consolidated" : "Portfolio intelligence / historical";
+  $("#topbarEyebrow").textContent = state.view === "consolidated" ? "Net worth analytics / consolidated" : "Portfolio analytics / historical";
   $("#portfolioTitle").textContent = state.view === "consolidated" ? "Consolidated Net Worth" : state.detail.name;
   $("#portfolioMeta").textContent = state.view === "consolidated"
     ? `Aggregated across ${state.portfolios.length} portfolios · Inter-portfolio insights`
@@ -421,7 +421,7 @@ function renderSummary() {
     ["Dividend income", currency(a.summary.total_dividends || 0), `${a.dividends?.count || 0} dividend payouts credited`, "positive", "Total historical cash dividends paid out directly to your account across your investments."],
     ["Annual growth (CAGR)", percent(metric(m, "annualized-return")), `${m.find(x => x.id === "annualized-return")?.observations || 0} trading days`, tone(metric(m, "annualized-return")), "Compounded annual growth rate. Tells you the average speed your money grew each year."],
     ["Largest drop (drawdown)", percent(metric(m, "maximum-drawdown")), `Current drop: ${percent(metric(m, "current-drawdown"))}`, "negative", "The worst peak-to-trough plunge in your portfolio history. Shows worst-case drop if you invested at the peak."],
-    ["Market sensitivity (Beta)", number(metric(m, "beta")), a.benchmark.available ? `1.0 moves with Nifty · R² ${percent(metric(m, "regression-r-squared"))}` : "Benchmark unavailable", "", "How strongly your portfolio moves with the stock market. Less than 1.0 is calmer; more than 1.0 swings more sharply."]
+    ["Market sensitivity (Beta)", number(metric(m, "beta")), a.benchmark.available ? `1.0 moves with Nifty · R² ${percent(metric(m, "regression-r-squared"))}` : "Benchmark unavailable", "", "Measures OLS slope relative to the benchmark. Below 1.0 indicates lower historical amplitude; above 1.0 indicates higher amplitude."]
   ];
   $("#summaryCards").innerHTML = cards.map(([label, value, detail, klass, hintText]) => `
     <article class="summary-card">
@@ -474,9 +474,9 @@ function renderBenchmarks() {
 
   $("#benchmarkCards").innerHTML = cardsHtml.join("");
 
-  // Plain-English comparison verdicts
-  const verdicts = comp.verdicts || [];
-  $("#benchmarkVerdicts").innerHTML = verdicts.map(v =>
+  // Benchmark return spreads
+  const spreads = comp.benchmark_spreads || comp.verdicts || [];
+  $("#benchmarkVerdicts").innerHTML = spreads.map(v =>
     `<span class="verdict-tag">${escapeHtml(v)}</span>`
   ).join("");
 }
@@ -492,7 +492,10 @@ function renderChart() {
   const min = Math.min(...values), max = Math.max(...values), span = max - min || 1;
   const x = i => padBox.l + i * (width - padBox.l - padBox.r) / Math.max(1, data.length - 1);
   const y = value => padBox.t + (max - value) * (height - padBox.t - padBox.b) / span;
-  const points = key => data.filter(d => d[key] != null).map((d, i) => `${x(i).toFixed(1)},${y(d[key]).toFixed(1)}`).join(" ");
+  const points = key => data
+    .map((d, i) => (d[key] != null ? `${x(i).toFixed(1)},${y(d[key]).toFixed(1)}` : null))
+    .filter(Boolean)
+    .join(" ");
   const grid = Array.from({ length: 5 }, (_, i) => {
     const value = min + span * i / 4, yy = y(value);
     return `<line class="chart-grid" x1="${padBox.l}" x2="${width - padBox.r}" y1="${yy}" y2="${yy}"/><text class="chart-label" x="4" y="${yy + 3}">${value.toFixed(2)}×</text>`;
@@ -528,15 +531,19 @@ function renderMetrics() {
 
 function metricRow(item, showPlain = false) {
   const hint = getHint(item.id, item.label);
-  const plainText = `<div class="metric-plain-hint">${escapeHtml(hint.hint)}</div>`;
+  const plainHintText = item.plain_hint || hint.hint;
+  const interpText = item.interpretation || hint.interpretation;
+  const detailBlock = showPlain
+    ? `<div class="metric-plain-hint">${escapeHtml(plainHintText)}</div>${interpText ? `<div class="metric-plain-hint">${escapeHtml(interpText)}</div>` : ""}`
+    : `<div class="metric-method">${escapeHtml(item.method)} · ${item.observations} obs</div>`;
   return `
     <div class="metric-row">
       <div>
         <div class="metric-name-wrap">
-          <span class="metric-name">${escapeHtml(item.plain_title || item.label)}</span>
+          <span class="metric-name">${escapeHtml(showPlain ? (item.plain_title || hint.title || item.label) : (item.label || item.plain_title))}</span>
           <button type="button" class="metric-explain-btn" data-explain-id="${item.id}" data-explain-label="${escapeHtml(item.label)}" aria-label="Explain ${item.label}">ℹ️</button>
         </div>
-        ${plainText}
+        ${detailBlock}
       </div>
       <div class="metric-value-wrap">
         <div class="metric-value ${item.value == null ? "metric-warning" : ""}" title="${escapeHtml(item.warning || "")}">
@@ -865,7 +872,7 @@ function renderProvenance() {
       <div class="provenance-row ${item.cache_status === "error" ? "provenance-error" : ""}">
         <div>
           <div class="lot-title">${escapeHtml(displayName)}</div>
-          <div class="provenance-meta">${item.available_start ? `${formatDate(item.available_start)} → ${formatDate(item.available_end)} · ` : ""}${escapeHtml(item.source)}${item.error ? ` · ${escapeHtml(item.error)}` : ""}</div>
+          <div class="provenance-meta">${item.available_start ? `${formatDate(item.available_start)} → ${formatDate(item.available_end)} · ` : ""}${escapeHtml(item.source)}${item.warning ? ` · ⚠ ${escapeHtml(item.warning)}` : ""}${item.error ? ` · ${escapeHtml(item.error)}` : ""}</div>
         </div>
         <span class="cache-badge">${escapeHtml(item.cache_status)}${item.downloaded_rows ? ` +${item.downloaded_rows}` : ""}</span>
       </div>
@@ -945,6 +952,7 @@ function renderDividends() {
           <td class="number positive"><strong>${currency(Number(d.net_amount))}</strong></td>
           <td class="subtle">${escapeHtml(d.note || "—")}</td>
           <td class="holding-actions">
+            <button class="text-button edit-dividend-btn" data-dividend-id="${d.id}" title="Edit dividend record">Edit</button>
             <button class="text-button delete-dividend-btn" data-dividend-id="${d.id}" title="Delete dividend record">🗑</button>
           </td>
         </tr>
@@ -971,7 +979,7 @@ function renderIpos() {
       ["Total Allotment Capital", currency(s.total_cost), `${s.count} primary offerings allotted`, "", "Total capital deployed across retail IPO applications."],
       ["Total Listing Proceeds", currency(s.total_proceeds), "Gross value realized at listing exit", "", "Total amount generated from exiting allotments on the listing session."],
       ["Realized Listing Gain", currency(s.realized_pnl), `${percent(s.realized_pnl_ratio)} aggregate return on cost`, tone(s.realized_pnl), "Total net profit generated strictly from initial public offering listing gains."],
-      ["Outcome Distribution", `${s.gains_count} Wins / ${s.losses_count} Losses`, `${percent(s.count ? s.gains_count / s.count : 0)} listing win rate`, "positive", "Proportion of allotments exited above vs below allotment issue price."]
+      ["Outcome Distribution", `${s.gains_count} Gains / ${s.losses_count} Losses`, `${percent(s.count ? s.gains_count / s.count : 0)} positive listing ratio`, "positive", "Proportion of allotments exited above vs below allotment issue price."]
     ];
 
     $("#ipoSummaryCards").innerHTML = cards.map(([label, value, detail, klass, hintText]) => `
@@ -1069,7 +1077,7 @@ function renderConsolidatedView() {
     </article>
   `).join("");
 
-  // Actionable Insights
+  // Inter-portfolio factual summaries
   const insights = d.insights || [];
   $("#consolidatedInsightsList").innerHTML = insights.length
     ? insights.map(i => `
@@ -1131,7 +1139,7 @@ function renderConsolidatedView() {
         </div>
       </div>
     `).join("")
-    : '<div class="empty-state">No overlapping stocks. Portfolios are completely independent.</div>';
+    : '<div class="empty-state">No symbol appears in more than one portfolio.</div>';
 }
 
 // Dialog management
@@ -1525,15 +1533,12 @@ $("#dividendForm")?.addEventListener("submit", async event => {
       note: $("#dividendNote").value.trim(),
     };
     const id = $("#dividendId").value;
-    if (id) {
-      await api(`/api/dividends/${id}`, { method: "DELETE" });
-    }
-    await api(`/api/portfolios/${state.selectedId}/dividends`, {
-      method: "POST",
+    await api(id ? `/api/dividends/${id}` : `/api/portfolios/${state.selectedId}/dividends`, {
+      method: id ? "PUT" : "POST",
       body: JSON.stringify(payload),
     });
     $("#dividendDialog").close();
-    toast("Dividend recorded successfully.");
+    toast(id ? "Dividend updated successfully." : "Dividend recorded successfully.");
     await loadSelected();
   } catch (err) {
     toast(err.message, true);
@@ -1555,6 +1560,13 @@ $("#deleteDividendButton")?.addEventListener("click", async () => {
 });
 
 $("#dividendsTableBody")?.addEventListener("click", async event => {
+  const editBtn = event.target.closest(".edit-dividend-btn");
+  if (editBtn) {
+    const id = editBtn.dataset.dividendId;
+    const div = (state.analytics?.dividends?.items || []).find(item => item.id === id);
+    if (div) openDividendDialog(div);
+    return;
+  }
   const btn = event.target.closest(".delete-dividend-btn");
   if (!btn) return;
   const id = btn.dataset.dividendId;

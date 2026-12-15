@@ -155,7 +155,7 @@ def test_multi_benchmark_and_inter_portfolio_analysis(tmp_path: Path) -> None:
         comp = ana1["benchmark_comparison"]
         bench_ids = {b["id"] for b in comp["benchmarks"]}
         assert {"equity", "gold", "fd"} <= bench_ids
-        assert len(comp["verdicts"]) > 0
+        assert len(comp["benchmark_spreads"]) > 0
 
         # Check timeseries contains multi-benchmark lines
         ts0 = ana1["timeseries"][0]

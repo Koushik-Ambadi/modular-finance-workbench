@@ -7,7 +7,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import date
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Query, Response, status
 from fastapi.responses import FileResponse
@@ -24,6 +24,7 @@ from .domain import (
     AlertUpdate,
     Dividend,
     DividendCreate,
+    DividendUpdate,
     Feedback,
     FeedbackCategory,
     FeedbackCreate,
@@ -127,8 +128,33 @@ def create_app(
     def position_context(
         symbol: str = Query(min_length=1, max_length=32),
         portfolio_id: str | None = None,
+        include_lots: bool = True,
+        force_refresh: bool = False,
     ) -> dict[str, object]:
-        return service.get_position_context(symbol, portfolio_id)
+        try:
+            return service.get_position_context(
+                symbol,
+                portfolio_id,
+                include_lots=include_lots,
+                force_refresh=force_refresh,
+            )
+        except NotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @application.get("/api/portfolios/open-positions")
+    def open_positions(
+        portfolio_id: str | None = None,
+        include_lots: bool = True,
+        force_refresh: bool = False,
+    ) -> dict[str, object]:
+        try:
+            return service.get_open_positions(
+                portfolio_id=portfolio_id,
+                include_lots=include_lots,
+                force_refresh=force_refresh,
+            )
+        except NotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @application.get("/api/portfolios/{portfolio_id}", response_model=PortfolioDetail)
     def get_portfolio(portfolio_id: str) -> PortfolioDetail:
@@ -243,6 +269,13 @@ def create_app(
             raise HTTPException(status_code=404, detail="Portfolio not found")
         return service.dividends.create(portfolio_id, payload)
 
+    @application.put("/api/dividends/{dividend_id}", response_model=Dividend)
+    def update_dividend(dividend_id: str, payload: DividendUpdate) -> Dividend:
+        result = service.dividends.update(dividend_id, payload)
+        if result is None:
+            raise HTTPException(status_code=404, detail="Dividend not found")
+        return result
+
     @application.delete("/api/dividends/{dividend_id}", status_code=status.HTTP_204_NO_CONTENT)
     def delete_dividend(dividend_id: str) -> Response:
         if not service.dividends.delete(dividend_id):
@@ -280,6 +313,11 @@ def create_app(
         realized_period: RealizedPeriod,
         realized_start: date | None,
         realized_end: date | None,
+        compact: bool = False,
+        include_glossary: bool = True,
+        include_timeseries: bool = True,
+        correlation_scope: Literal["all", "open"] = "all",
+        include_realized_events: bool = True,
     ) -> dict[str, object]:
         try:
             return service.analyze(
@@ -291,6 +329,11 @@ def create_app(
                 realized_period=realized_period,
                 realized_start=realized_start,
                 realized_end=realized_end,
+                compact=compact,
+                include_glossary=include_glossary,
+                include_timeseries=include_timeseries,
+                correlation_scope=correlation_scope,
+                include_realized_events=include_realized_events,
             )
         except NotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -306,7 +349,14 @@ def create_app(
         realized_period: Annotated[RealizedPeriod, Query()] = "all",
         realized_start: Annotated[date | None, Query()] = None,
         realized_end: Annotated[date | None, Query()] = None,
+        compact: bool = False,
+        mode: Literal["full", "compact"] | None = None,
+        include_glossary: bool = True,
+        include_timeseries: bool = True,
+        correlation_scope: Literal["all", "open"] = "all",
+        include_realized_events: bool = True,
     ) -> dict[str, object]:
+        is_compact = compact or (mode == "compact")
         return run_analysis(
             portfolio_id,
             lookback_years,
@@ -316,6 +366,11 @@ def create_app(
             realized_period,
             realized_start,
             realized_end,
+            compact=is_compact,
+            include_glossary=include_glossary,
+            include_timeseries=include_timeseries,
+            correlation_scope=correlation_scope,
+            include_realized_events=include_realized_events,
         )
 
     @application.post("/api/portfolios/{portfolio_id}/refresh")

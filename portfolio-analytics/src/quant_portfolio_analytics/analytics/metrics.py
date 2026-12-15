@@ -34,8 +34,13 @@ class MetricValue:
     plain_hint: str | None = None
     interpretation: str | None = None
 
-    def to_dict(self) -> dict[str, object]:
-        return asdict(self)
+    def to_dict(self, *, include_glossary: bool = True) -> dict[str, object]:
+        payload = asdict(self)
+        if not include_glossary:
+            payload.pop("plain_title", None)
+            payload.pop("plain_hint", None)
+            payload.pop("interpretation", None)
+        return payload
 
 
 def _metric(

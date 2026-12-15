@@ -70,7 +70,7 @@
     <main class="main-content">
       <header class="topbar">
         <div>
-          <div class="eyebrow" id="topbarEyebrow">Portfolio intelligence / historical</div>
+          <div class="eyebrow" id="topbarEyebrow">Portfolio analytics / historical</div>
           <h1 id="portfolioTitle">Loading portfolios…</h1>
           <div id="portfolioMeta" class="subtle">Preparing local data</div>
         </div>
@@ -387,8 +387,8 @@
 
         <section class="panel">
           <div class="panel-header">
-            <div><span class="eyebrow">Actionable intelligence</span><h2>Inter-portfolio insights</h2></div>
-            <span class="pill pill-green">Strategic takeaways</span>
+            <div><span class="eyebrow">Cross-portfolio summary</span><h2>Inter-portfolio summary</h2></div>
+            <span class="pill pill-green">Quantitative facts</span>
           </div>
           <div id="consolidatedInsightsList" class="insights-grid"></div>
         </section>
@@ -702,6 +702,8 @@
               <option value="price_below">Price drops to or below (price_below)</option>
               <option value="trailing_stop">Trailing stop breach (trailing_stop)</option>
               <option value="atr_band">Within ATR zone band (atr_band)</option>
+              <option value="consecutive_breaches">Consecutive closes breach (consecutive_breaches)</option>
+              <option value="volume_spike">Volume spike ratio (volume_spike)</option>
             </select>
           </label>
         </div>
@@ -716,7 +718,7 @@
         <div class="form-row">
           <label>Severity Level
             <select id="alSeverity" required>
-              <option value="high" selected>High (Urgent action)</option>
+              <option value="high" selected>High (Threshold alert)</option>
               <option value="critical">Critical (Stop-loss / Risk cap)</option>
               <option value="medium">Medium (Watchpoint)</option>
               <option value="info">Info (Observation)</option>

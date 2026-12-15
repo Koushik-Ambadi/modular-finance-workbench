@@ -28,7 +28,7 @@ def investigation_flags(
                 "severity": "review",
                 "rule": "largest_weight >= 35% OR herfindahl_index >= 0.25",
                 "observed": {"largest_weight": largest_weight, "herfindahl_index": hhi},
-                "message": "Position concentration is high enough to merit exposure review.",
+                "message": "Single-position weight >= 35% or Herfindahl index >= 0.25.",
             }
         )
 
@@ -42,7 +42,7 @@ def investigation_flags(
                 "severity": "review",
                 "rule": "current_drawdown <= -15%",
                 "observed": {"current_drawdown": current_drawdown},
-                "message": "The portfolio remains materially below its prior performance peak.",
+                "message": "Cumulative portfolio value is at or below -15% from its prior peak.",
             }
         )
 
@@ -57,8 +57,7 @@ def investigation_flags(
                 "rule": "historical_cvar_95 >= 3% daily loss",
                 "observed": {"historical_cvar": cvar},
                 "message": (
-                    "Observed daily tail losses are large enough to inspect the underlying "
-                    "dates and holdings."
+                    "Historical 95% CVaR is >= 3.0% daily loss across observed sessions."
                 ),
             }
         )
@@ -76,7 +75,7 @@ def investigation_flags(
                     "severity": "inspect",
                     "rule": "beta >= 1.30",
                     "observed": {"beta": beta},
-                    "message": "This holding has shown materially amplified benchmark sensitivity.",
+                    "message": "Holding OLS beta relative to the benchmark is >= 1.30.",
                 }
             )
         if alpha is not None and alpha <= -0.10:
@@ -89,8 +88,7 @@ def investigation_flags(
                     "rule": "annualized Jensen alpha <= -10%",
                     "observed": {"jensen_alpha": alpha},
                     "message": (
-                        "Risk-adjusted historical performance warrants investigation against "
-                        "its benchmark relation."
+                        "Annualized Jensen alpha relative to the benchmark is <= -10.0%."
                     ),
                 }
             )

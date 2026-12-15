@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import pandas as pd
@@ -52,34 +52,33 @@ def build_portfolio_series(
 
     for symbol, symbol_lots in by_symbol.items():
         close = prices[symbol].reindex(common_index).ffill()
-        first_valid = close.first_valid_index()
-        if first_valid is not None:
-            close = close.bfill()
+        valid_dates = close.dropna().index
         quantity = pd.Series(0.0, index=common_index)
-        for lot in symbol_lots:
-            eligible = common_index[common_index >= pd.Timestamp(lot.entry_date)]
-            if eligible.empty:
-                continue
-            activation_position = int(
-                np.searchsorted(common_index.to_numpy(), eligible[0].to_datetime64())
-            )
-            quantity.iloc[activation_position:] += float(lot.quantity)
-            contribution = float(lot.quantity * lot.entry_price + lot.fees)
-            external_flows.iloc[activation_position] = (
-                float(external_flows.iloc[activation_position]) + contribution
-            )
-        for sale in [item for item in sales or [] if item.symbol == symbol]:
-            eligible = common_index[common_index >= pd.Timestamp(sale.sold_at.date())]
-            if eligible.empty:
-                continue
-            activation_position = int(
-                np.searchsorted(common_index.to_numpy(), eligible[0].to_datetime64())
-            )
-            quantity.iloc[activation_position:] -= float(sale.quantity)
-            net_proceeds = float(sale.quantity * sale.sale_price - sale.fees)
-            external_flows.iloc[activation_position] = (
-                float(external_flows.iloc[activation_position]) - net_proceeds
-            )
+        if not valid_dates.empty:
+            for lot in symbol_lots:
+                eligible = valid_dates[valid_dates >= pd.Timestamp(lot.entry_date)]
+                if eligible.empty:
+                    continue
+                activation_position = int(
+                    np.searchsorted(common_index.to_numpy(), eligible[0].to_datetime64())
+                )
+                quantity.iloc[activation_position:] += float(lot.quantity)
+                contribution = float(lot.quantity * lot.entry_price + lot.fees)
+                external_flows.iloc[activation_position] = (
+                    float(external_flows.iloc[activation_position]) + contribution
+                )
+            for sale in [item for item in sales or [] if item.symbol == symbol]:
+                eligible = valid_dates[valid_dates >= pd.Timestamp(sale.sold_at.date())]
+                if eligible.empty:
+                    continue
+                activation_position = int(
+                    np.searchsorted(common_index.to_numpy(), eligible[0].to_datetime64())
+                )
+                quantity.iloc[activation_position:] -= float(sale.quantity)
+                net_proceeds = float(sale.quantity * sale.sale_price - sale.fees)
+                external_flows.iloc[activation_position] = (
+                    float(external_flows.iloc[activation_position]) - net_proceeds
+                )
         values[symbol] = close * quantity
 
     total_value = values.fillna(0.0).sum(axis=1)
@@ -87,8 +86,9 @@ def build_portfolio_series(
     total_value = total_value[active].rename("portfolio_value")
     external_flows = external_flows.reindex(total_value.index).fillna(0.0)
     previous = total_value.shift(1)
+    valid_previous = previous.where(previous > 1e-12)
     returns = (
-        ((total_value - previous - external_flows) / previous)
+        ((total_value - valid_previous - external_flows) / valid_previous)
         .replace([np.inf, -np.inf], np.nan)
         .dropna()
     )
@@ -96,8 +96,19 @@ def build_portfolio_series(
     return PortfolioSeries(total_value, external_flows, returns)
 
 
-def _serialize_metrics(facts: ReturnFacts) -> list[dict[str, object]]:
-    return [item.to_dict() for item in [*point_returns(facts), *metric_snapshot(facts)]]
+def _serialize_metrics(
+    facts: ReturnFacts, *, include_glossary: bool = True, compact: bool = False
+) -> list[dict[str, object]]:
+    items = [*point_returns(facts), *metric_snapshot(facts)]
+    if compact:
+        result: list[dict[str, object]] = []
+        for item in items:
+            entry: dict[str, object] = {"id": item.id, "value": item.value}
+            if item.warning and item.value is None:
+                entry["warning"] = item.warning
+            result.append(entry)
+        return result
+    return [item.to_dict(include_glossary=include_glossary) for item in items]
 
 
 def _position_facts(
@@ -126,7 +137,11 @@ def _position_facts(
             "symbol": symbol,
             "asset_name": asset_name,
             "is_ipo": is_ipo,
-            "status": "unavailable" if symbol not in prices else "open",
+            "status": (
+                "closed"
+                if position.quantity <= 1e-9
+                else ("unavailable" if symbol not in prices else "open")
+            ),
             "market_data_error": data_errors.get(symbol),
             "lot_count": len(symbol_lots),
             "sale_count": realized_count,
@@ -198,6 +213,8 @@ def _realized_summary(
     start: date | None,
     end: date | None,
     label: str,
+    *,
+    include_events: bool = True,
 ) -> dict[str, object]:
     selected = [
         item
@@ -217,7 +234,11 @@ def _realized_summary(
         "net_proceeds": sum(item.net_proceeds for item in selected),
         "realized_pnl": pnl,
         "realized_pnl_ratio": pnl / cost_basis if cost_basis else None,
-        "events": [_serialize_realized_sale(item) for item in reversed(selected)],
+        "events": (
+            [_serialize_realized_sale(item) for item in reversed(selected)]
+            if include_events
+            else []
+        ),
     }
 
 
@@ -332,7 +353,20 @@ class AnalyticsEngine:
         realized_period_start: date | None = None,
         realized_period_end: date | None = None,
         realized_period_label: str = "All time",
+        compact: bool = False,
+        include_glossary: bool = True,
+        include_timeseries: bool = True,
+        correlation_scope: Literal["all", "open"] = "all",
+        include_realized_events: bool = True,
     ) -> dict[str, Any]:
+        if compact:
+            include_glossary = False
+            include_timeseries = False
+            correlation_scope = "open"
+            include_realized_events = False
+        if correlation_scope not in ("all", "open"):
+            raise ValueError("correlation_scope must be 'all' or 'open'")
+
         errors = data_errors or {}
         holding_symbols = {lot.symbol for lot in lots}
         benchmark_result = market_data.get(portfolio.benchmark_symbol)
@@ -361,9 +395,13 @@ class AnalyticsEngine:
             raise ValueError("Portfolio requires at least two valued observations for analytics")
 
         portfolio_facts = self._facts(series.returns, benchmark_returns)
-        portfolio_metrics = _serialize_metrics(portfolio_facts)
+        portfolio_metrics = _serialize_metrics(
+            portfolio_facts, include_glossary=include_glossary, compact=compact
+        )
         benchmark_metrics = (
-            _serialize_metrics(self._facts(benchmark_returns))
+            _serialize_metrics(
+                self._facts(benchmark_returns), include_glossary=include_glossary, compact=compact
+            )
             if benchmark_returns is not None and not benchmark_returns.empty
             else []
         )
@@ -373,24 +411,48 @@ class AnalyticsEngine:
         for position in positions:
             symbol = position["symbol"]
             is_open = float(position.get("quantity") or 0.0) > 1e-9
+            if compact and not is_open:
+                continue
             if symbol not in prices or not is_open:
                 holding_analytics.append({**position, "metrics": []})
                 continue
             holding_returns = prices[symbol].pct_change(fill_method=None).dropna()
             facts = self._facts(holding_returns, benchmark_returns)
-            holding_analytics.append({**position, "metrics": _serialize_metrics(facts)})
+            holding_analytics.append(
+                {
+                    **position,
+                    "metrics": _serialize_metrics(
+                        facts, include_glossary=include_glossary, compact=compact
+                    ),
+                }
+            )
 
+        corr_symbols = (
+            {
+                symbol
+                for symbol, pos in ledger.positions.items()
+                if pos.quantity > 1e-9 and symbol in prices
+            }
+            if correlation_scope == "open"
+            else set(prices.keys())
+        )
         correlation_series = {
-            symbol: series.pct_change(fill_method=None) for symbol, series in prices.items()
+            symbol: prices[symbol].pct_change(fill_method=None) for symbol in sorted(corr_symbols)
         }
         if benchmark_returns is not None:
             correlation_series[portfolio.benchmark_symbol] = benchmark_returns
-        correlation = pd.DataFrame(correlation_series).corr(min_periods=20)
-        correlation_matrix = [
-            [None if pd.isna(value) else float(value) for value in row]
-            for row in correlation.to_numpy()
-        ]
-        correlation_labels = [resolve_asset_name(col) for col in correlation.columns]
+        if correlation_series:
+            correlation = pd.DataFrame(correlation_series).corr(min_periods=20)
+            correlation_matrix = [
+                [None if pd.isna(value) else float(value) for value in row]
+                for row in correlation.to_numpy()
+            ]
+            correlation_labels = [resolve_asset_name(col) for col in correlation.columns]
+            correlation_columns = list(correlation.columns)
+        else:
+            correlation_matrix = []
+            correlation_labels = []
+            correlation_columns = []
 
         if benchmark_returns is not None:
             aligned_benchmark = benchmark_returns.reindex(series.returns.index).dropna()
@@ -420,29 +482,33 @@ class AnalyticsEngine:
         fd_daily_rate = (1.0 + fd_rate) ** (1.0 / self.periods_per_year) - 1.0
         fd_growth = (1.0 + pd.Series(fd_daily_rate, index=portfolio_growth.index)).cumprod()
 
-        chart = [
-            {
-                "date": timestamp.date().isoformat(),
-                "portfolio_growth": float(portfolio_growth.loc[timestamp]),
-                "benchmark_growth": (
-                    float(benchmark_growth.loc[timestamp])
-                    if benchmark_growth is not None and timestamp in benchmark_growth.index
-                    else None
-                ),
-                "gold_growth": (
-                    float(gold_growth.loc[timestamp])
-                    if gold_growth is not None and timestamp in gold_growth.index
-                    else None
-                ),
-                "fd_growth": (
-                    float(fd_growth.loc[timestamp])
-                    if timestamp in fd_growth.index
-                    else None
-                ),
-                "portfolio_value": float(series.value.reindex([timestamp], method="ffill").iloc[0]),
-            }
-            for timestamp in portfolio_growth.index
-        ]
+        chart = (
+            [
+                {
+                    "date": timestamp.date().isoformat(),
+                    "portfolio_growth": float(portfolio_growth.loc[timestamp]),
+                    "benchmark_growth": (
+                        float(benchmark_growth.loc[timestamp])
+                        if benchmark_growth is not None and timestamp in benchmark_growth.index
+                        else None
+                    ),
+                    "gold_growth": (
+                        float(gold_growth.loc[timestamp])
+                        if gold_growth is not None and timestamp in gold_growth.index
+                        else None
+                    ),
+                    "fd_growth": (
+                        float(fd_growth.loc[timestamp])
+                        if timestamp in fd_growth.index
+                        else None
+                    ),
+                    "portfolio_value": float(series.value.reindex([timestamp], method="ffill").iloc[0]),
+                }
+                for timestamp in portfolio_growth.index
+            ]
+            if include_timeseries
+            else []
+        )
 
         benchmark_facts = (
             self._facts(aligned_benchmark)
@@ -474,21 +540,21 @@ class AnalyticsEngine:
 
         fd_tot_ret = float(fd_growth.iloc[-1] - 1.0) if not fd_growth.empty else 0.0
 
-        verdicts: list[str] = []
+        benchmark_spreads: list[str] = []
         if port_ann_ret is not None:
             diff_fd = port_ann_ret - fd_rate
             sign_fd = "+" if diff_fd >= 0 else ""
-            verdicts.append(f"Annualized return vs Bank FD (7.0%): {sign_fd}{diff_fd:.1%}")
+            benchmark_spreads.append(f"Annualized return vs Bank FD (7.0%): {sign_fd}{diff_fd:.1%}")
 
             if nifty_ann_ret is not None:
                 diff_nifty = port_ann_ret - nifty_ann_ret
                 sign_nifty = "+" if diff_nifty >= 0 else ""
-                verdicts.append(f"Annualized return vs Nifty 50: {sign_nifty}{diff_nifty:.1%}")
+                benchmark_spreads.append(f"Annualized return vs Nifty 50: {sign_nifty}{diff_nifty:.1%}")
 
             if gold_ann_ret is not None:
                 diff_gold = port_ann_ret - gold_ann_ret
                 sign_gold = "+" if diff_gold >= 0 else ""
-                verdicts.append(f"Annualized return vs Gold ETF: {sign_gold}{diff_gold:.1%}")
+                benchmark_spreads.append(f"Annualized return vs Gold ETF: {sign_gold}{diff_gold:.1%}")
 
         benchmark_comparison = {
             "portfolio": {
@@ -545,9 +611,14 @@ class AnalyticsEngine:
                     ),
                 },
             ],
-            "verdicts": verdicts,
+            "benchmark_spreads": benchmark_spreads,
         }
 
+        open_or_ref = {
+            symbol
+            for symbol, pos in ledger.positions.items()
+            if pos.quantity > 1e-9
+        } | {portfolio.benchmark_symbol, gold_symbol}
         source_rows = [
             {
                 "symbol": result.symbol,
@@ -559,6 +630,7 @@ class AnalyticsEngine:
                 "warning": result.warning,
             }
             for result in market_data.values()
+            if not compact or result.symbol in open_or_ref
         ]
         source_rows.extend(
             {
@@ -571,18 +643,24 @@ class AnalyticsEngine:
                 "error": error,
             }
             for symbol, error in errors.items()
+            if not compact or symbol in open_or_ref
         )
         warnings = [
             f"{result.symbol} latest cached session is {result.available_end.isoformat()}"
             for result in market_data.values()
             if result.available_end < datetime.now(UTC).date()
+            and (not compact or result.symbol in open_or_ref)
         ]
         warnings.extend(
             f"{result.symbol}: {result.warning}"
             for result in market_data.values()
-            if result.warning
+            if result.warning and (not compact or result.symbol in open_or_ref)
         )
-        warnings.extend(f"{symbol}: {error}" for symbol, error in errors.items())
+        warnings.extend(
+            f"{symbol}: {error}"
+            for symbol, error in errors.items()
+            if not compact or symbol in open_or_ref
+        )
         valued_rows = [row for row in positions if row["market_value"] is not None]
         unavailable_open_rows = [
             row
@@ -592,12 +670,19 @@ class AnalyticsEngine:
         valued_cost = sum(float(row["cost_basis"]) for row in valued_rows)
         tracked_cost = sum(float(row["cost_basis"]) for row in positions)
         current_value = sum(float(row["market_value"]) for row in valued_rows)
-        all_time_realized = _realized_summary(ledger.realized_sales, None, None, "All time")
+        all_time_realized = _realized_summary(
+            ledger.realized_sales,
+            None,
+            None,
+            "All time",
+            include_events=include_realized_events,
+        )
         selected_realized = _realized_summary(
             ledger.realized_sales,
             realized_period_start,
             realized_period_end,
             realized_period_label,
+            include_events=include_realized_events,
         )
         ipo_analytics = _build_ipo_analytics(lots, sales, ledger)
         ipo_realized_pnl = ipo_analytics["summary"]["realized_pnl"]
@@ -623,10 +708,15 @@ class AnalyticsEngine:
             "partial_valuation": bool(unavailable_open_rows),
             **concentration,
         }
+        portfolio_dump = (
+            portfolio.model_dump(mode="json", exclude={"lots", "sales"})
+            if compact
+            else portfolio.model_dump(mode="json")
+        )
         return {
             "schema_version": "portfolio-analytics-snapshot@1.1.0",
             "generated_at": datetime.now(UTC).isoformat(),
-            "portfolio": portfolio.model_dump(mode="json"),
+            "portfolio": portfolio_dump,
             "summary": summary,
             "portfolio_metrics": portfolio_metrics,
             "benchmark": {
@@ -642,8 +732,9 @@ class AnalyticsEngine:
                 "selected": selected_realized,
             },
             "correlation": {
+                "scope": correlation_scope,
                 "labels": correlation_labels,
-                "symbols": list(correlation.columns),
+                "symbols": correlation_columns,
                 "matrix": correlation_matrix,
             },
             "benchmark_comparison": benchmark_comparison,

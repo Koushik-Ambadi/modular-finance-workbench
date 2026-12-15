@@ -14,8 +14,8 @@ METRIC_GLOSSARY: dict[str, dict[str, Any]] = {
     },
     "annualized-volatility": {
         "title": "Annualized Volatility",
-        "summary": "Sample standard deviation of daily log returns annualized by multiplying by sqrt(252).",
-        "hint": "Measures statistical dispersion of daily portfolio returns around their sample mean.",
+        "summary": "Sample standard deviation of daily simple returns annualized by multiplying by sqrt(252).",
+        "hint": "Measures statistical dispersion of daily simple returns around their sample mean (ddof=1).",
         "interpretation": "Values typically range between 10% and 30% for equity portfolios.",
         "category": "Risk",
     },
@@ -28,9 +28,9 @@ METRIC_GLOSSARY: dict[str, dict[str, Any]] = {
     },
     "downside-deviation": {
         "title": "Downside Deviation",
-        "summary": "Root mean square of negative return deviations below the minimal acceptable return target (MAR = 0).",
-        "hint": "Calculated as sqrt(mean(min(0, r_t - MAR)^2)) * sqrt(252). Ignores returns >= MAR.",
-        "interpretation": "Acts as the risk denominator for the Sortino ratio; quantifies negative return dispersion.",
+        "summary": "Root mean square of return shortfalls below the configured daily risk-free rate target (MAR = (1 + R_f)^(1/252) - 1).",
+        "hint": "Calculated as sqrt(mean(min(0, r_t - MAR_daily)^2)) * sqrt(252). Returns >= MAR_daily contribute zero shortfall.",
+        "interpretation": "Acts as the risk denominator for the Sortino ratio; quantifies return dispersion below the daily risk-free target.",
         "category": "Risk",
     },
     "maximum-drawdown": {
@@ -56,9 +56,9 @@ METRIC_GLOSSARY: dict[str, dict[str, Any]] = {
     },
     "historical-cvar": {
         "title": "Conditional Value-at-Risk (95% CVaR / Expected Shortfall)",
-        "summary": "Arithmetic mean of daily returns falling strictly below the 5th percentile VaR cutoff.",
-        "hint": "Calculated as E[R | R < VaR_0.95]. Measures empirical conditional mean loss given that VaR is breached.",
-        "interpretation": "Quantifies the conditional mean loss in the lower 5% tail of historical returns.",
+        "summary": "Arithmetic mean loss magnitude of daily returns at or below the 5th percentile VaR cutoff.",
+        "hint": "Calculated as -mean(R | R <= -VaR_0.95). Measures empirical conditional mean loss in the lower tail.",
+        "interpretation": "Quantifies the conditional mean loss magnitude in the lower 5% tail of historical returns.",
         "category": "Risk",
     },
     "return-skewness": {
@@ -119,9 +119,9 @@ METRIC_GLOSSARY: dict[str, dict[str, Any]] = {
     },
     "stress-alpha-5pct": {
         "title": "Tail Stress Alpha (Worst 5% Benchmark Days)",
-        "summary": "Average active return differential on the 5% worst single-day drops of the benchmark index.",
-        "hint": "Calculated as mean(R_p - R_m) restricted to trading days where R_m <= 5th percentile of benchmark returns.",
-        "interpretation": "Measures active return divergence under extreme benchmark stress conditions.",
+        "summary": "Annualized mean CAPM regression residual on the 5% worst single-day benchmark returns.",
+        "hint": "Calculated as mean(r_t - [rf_d + Beta * (b_t - rf_d)]) * 252 restricted to sessions where b_t <= 5th percentile of benchmark returns.",
+        "interpretation": "Measures annualized CAPM residual differential under extreme benchmark downside sessions.",
         "category": "Risk",
     },
     "tracking-error": {
@@ -133,16 +133,16 @@ METRIC_GLOSSARY: dict[str, dict[str, Any]] = {
     },
     "up-capture": {
         "title": "Up-Market Capture Ratio",
-        "summary": "Compound portfolio return divided by compound benchmark return during periods when benchmark return > 0.",
-        "hint": "Expressed as percentage. Measures proportional participation during benchmark gain periods.",
-        "interpretation": "Ratio > 100% indicates portfolio compound return exceeded benchmark compound return during rising periods.",
+        "summary": "Arithmetic mean portfolio daily return divided by arithmetic mean benchmark daily return during sessions where benchmark return > 0.",
+        "hint": "Calculated as mean(R_p | R_m > 0) / mean(R_m | R_m > 0). Expressed as percentage.",
+        "interpretation": "Ratio > 100% indicates arithmetic mean portfolio return exceeded arithmetic mean benchmark return on positive benchmark days.",
         "category": "Benchmark Comparison",
     },
     "down-capture": {
         "title": "Down-Market Capture Ratio",
-        "summary": "Compound portfolio return divided by compound benchmark return during periods when benchmark return < 0.",
-        "hint": "Expressed as percentage. Measures proportional participation during benchmark declining periods.",
-        "interpretation": "Ratio < 100% indicates portfolio compound decline was less severe than benchmark compound decline.",
+        "summary": "Arithmetic mean portfolio daily return divided by arithmetic mean benchmark daily return during sessions where benchmark return < 0.",
+        "hint": "Calculated as mean(R_p | R_m < 0) / mean(R_m | R_m < 0). Expressed as percentage.",
+        "interpretation": "Ratio < 100% indicates arithmetic mean portfolio decline was smaller in magnitude than arithmetic mean benchmark decline on negative benchmark days.",
         "category": "Benchmark Comparison",
     },
     "active-hit-rate": {

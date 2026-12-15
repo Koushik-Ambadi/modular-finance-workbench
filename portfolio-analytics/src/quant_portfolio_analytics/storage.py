@@ -21,6 +21,7 @@ from .domain import (
     AlertUpdate,
     Dividend,
     DividendCreate,
+    DividendUpdate,
     Feedback,
     FeedbackCreate,
     FeedbackUpdate,
@@ -878,30 +879,59 @@ class AlertRepository:
             )
         return self.get(alert_id) if cursor.rowcount else None
 
-    def trigger(self, alert_id: str, current_price: float) -> Alert | None:
+    def trigger(
+        self,
+        alert_id: str,
+        current_price: float,
+        *,
+        target_value: float | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> Alert | None:
         now = _utc_now()
+        updates = [
+            "status = 'triggered'",
+            "triggered_at = ?",
+            "last_checked_at = ?",
+            "last_evaluated_price = ?",
+            "updated_at = ?",
+        ]
+        params: list[Any] = [now, now, current_price, now]
+        if target_value is not None:
+            updates.append("target_value = ?")
+            params.append(target_value)
+        if metadata is not None:
+            updates.append("metadata = ?")
+            params.append(json.dumps(metadata))
+        params.append(alert_id)
         with self.database.connect() as connection:
             cursor = connection.execute(
-                """UPDATE alerts SET
-                    status = 'triggered',
-                    triggered_at = ?,
-                    last_checked_at = ?,
-                    last_evaluated_price = ?,
-                    updated_at = ?
-                WHERE id = ?""",
-                (now, now, current_price, now, alert_id),
+                f"UPDATE alerts SET {', '.join(updates)} WHERE id = ?",
+                tuple(params),
             )
         return self.get(alert_id) if cursor.rowcount else None
 
-    def update_check(self, alert_id: str, current_price: float) -> None:
+    def update_check(
+        self,
+        alert_id: str,
+        current_price: float,
+        *,
+        target_value: float | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> None:
         now = _utc_now()
+        updates = ["last_checked_at = ?", "last_evaluated_price = ?", "updated_at = ?"]
+        params: list[Any] = [now, current_price, now]
+        if target_value is not None:
+            updates.append("target_value = ?")
+            params.append(target_value)
+        if metadata is not None:
+            updates.append("metadata = ?")
+            params.append(json.dumps(metadata))
+        params.append(alert_id)
         with self.database.connect() as connection:
             connection.execute(
-                """UPDATE alerts SET
-                    last_checked_at = ?,
-                    last_evaluated_price = ?
-                WHERE id = ?""",
-                (now, current_price, alert_id),
+                f"UPDATE alerts SET {', '.join(updates)} WHERE id = ?",
+                tuple(params),
             )
 
     def delete(self, alert_id: str) -> bool:
@@ -956,6 +986,31 @@ class DividendRepository:
         result = self.get(dividend_id)
         assert result is not None
         return result
+
+    def update(self, dividend_id: str, payload: DividendUpdate) -> Dividend | None:
+        asset_name = resolve_asset_name(payload.symbol, payload.asset_name)
+        with self.database.connect() as connection:
+            cursor = connection.execute(
+                """UPDATE dividends SET
+                    symbol = ?, asset_name = ?, isin = ?, ex_date = ?, shares = ?,
+                    dividend_per_share = ?, net_amount = ?, tax_deducted = ?,
+                    note = ?, updated_at = ?
+                WHERE id = ?""",
+                (
+                    payload.symbol,
+                    asset_name,
+                    payload.isin,
+                    payload.ex_date.isoformat(),
+                    str(payload.shares),
+                    str(payload.dividend_per_share),
+                    str(payload.net_amount),
+                    str(payload.tax_deducted),
+                    payload.note,
+                    _utc_now(),
+                    dividend_id,
+                ),
+            )
+        return self.get(dividend_id) if cursor.rowcount else None
 
     def delete(self, dividend_id: str) -> bool:
         with self.database.connect() as connection:
