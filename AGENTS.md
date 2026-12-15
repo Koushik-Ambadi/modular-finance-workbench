@@ -1,11 +1,11 @@
 # Repository Guidance & Core Governance
 
-## Core Rule: Pure Mathematical Facts Only (Zero Categorical Decisions)
+## Core Rule: Application Pure Mathematical Facts Only vs. LLM Synthesis Boundary
 
-All metrics, calculations, evidence, summaries, API outputs, tool definitions, UI explainers, and agent responses across this repository MUST be strictly mathematical, empirical, verified facts.
-- **Prohibited Categorical & Subjective Judgments**: The system and agents must NEVER emit, signal, or imply categorical decisions or subjective value judgments (e.g., `good`, `bad`, `positive`/`negative` as qualitative evaluations, `buy`, `sell`, `hold`, `healthy`, `constructive`, `strong`, `weak`, `favorable`, `mediocre`, `stellar`).
-- **Empirical Measurement Standard**: State only verified, proved mathematical and statistical facts, empirical counts, ratios, boundaries, distributions, and formulas (e.g., `close > level`, `consecutive_closes = 3`, `drawdown = -12.4%`, `sortino_ratio = 1.45`, `variance_ratio`, `percentile_rank = 0.82`, `directional_return = +2.3%`).
-- **Separation of Evidence and Authority**: Measurement is strictly decoupled from decision authority. The engine and tools calculate and present reproducible quantitative evidence; interpretation and decisions belong solely to the human user or independent downstream systems.
+All application-layer metrics, calculations, evidence, summaries, REST API payloads, MCP tool schemas/outputs, and UI explainers across this repository MUST be strictly mathematical, empirical, verified facts.
+- **Application Prohibited Outputs**: The engine, MCP tools, APIs, and UI must NEVER emit, signal, or imply categorical trade decisions, price targets, or subjective value judgments (e.g., `good`, `bad`, `positive`/`negative` as qualitative evaluations, `buy`, `sell`, `hold`, `healthy`, `constructive`, `strong`, `weak`, `favorable`, `mediocre`, `stellar`).
+- **Empirical Measurement Standard**: Application outputs must state only verified, proved mathematical and statistical facts, empirical counts, ratios, boundaries, distributions, and formulas (e.g., `close > level`, `consecutive_closes = 3`, `drawdown = -12.4%`, `sortino_ratio = 1.45`, `variance_ratio`, `percentile_rank = 0.82`, `directional_return = +2.3%`).
+- **Separation of Evidence and Decision Synthesis**: Measurement in the software is strictly decoupled from decision authority. The engine and tools calculate and present reproducible quantitative evidence; an **LLM reasoning layer** (or human user) synthesizing that evidence alongside macro, micro, company-specific, and global context IS permitted to provide `buy`/`sell`/`hold` recommendations, target/risk trade-offs, and fallback-vs-breakout probabilities, provided every claim cites supporting factual evidence.
 
 ## Skills Checkout & Repository Workflow
 

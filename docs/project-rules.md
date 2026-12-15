@@ -2,23 +2,23 @@
 
 - Status: living
 - Project identity: Modular Finance Analytics Workbench (umbrella); independent market-structure and portfolio products
-- Last reviewed: 2026-11-07
+- Last reviewed: 2026-12-01
 - Higher-priority instructions: system, developer, and repository-host instructions take precedence.
 - Reset policy: preserve this project's rules only for this project; review explicitly when its identity changes.
 
 ## Active rules
 
-### PRJ-001 — Strictly mathematical facts, zero categorical decisions or advice
+### PRJ-001 — Application strictly mathematical facts; LLM synthesis boundary
 
 - Status: active
 - Added: 2026-10-18T17:15:00+05:30
-- Updated: 2026-11-18T23:18:00+05:30
-- Source: user project brief, 2026-10-18; user directive on mathematical facts, 2026-11-18
-- Applies to: engine contracts, MCP tools, REST APIs, glossary explainers, UI presentations, and agent responses
-- Rule: this layer returns raw, explainable, mathematically verified observations and metrics about supplied market data, structures, and portfolios. It must strictly refrain from emitting categorical decisions or qualitative value judgments (e.g., "good", "bad", "positive"/"negative" as quality ratings, "buy", "sell", "hold", "healthy", "constructive", "strong", "weak", "favorable", "mediocre", "stellar"). All outputs, tool descriptions, and user explainers must state only verified mathematical facts, ratios, distributions, boundaries, and empirical frequencies. Downstream systems or a human combine evidence with other context.
-- Rationale: keep measurement purely empirical and completely separate from decision authority and subjective bias.
-- Verification: review output schemas, tool metadata, API payloads, UI glossary hints, and tests for qualitative adjectives or categorical decision labels.
-- Related: `AGENTS.md`, `docs/architecture.md`, `docs/roadmap.md`
+- Updated: 2026-12-01T11:47:00+05:30
+- Source: user project brief, 2026-10-18; user directive on mathematical facts, 2026-11-18; user clarification on application vs. LLM synthesis boundary, 2026-12-01
+- Applies to: engine contracts, MCP tools, REST APIs, glossary explainers, and UI presentations (excluding conversational LLM advisory synthesis)
+- Rule: the software layer (engine, MCP tools, APIs, and UI) returns raw, explainable, mathematically verified observations and metrics about supplied market data, structures, and portfolios. It must strictly refrain from emitting categorical trade decisions, price targets, or qualitative value judgments (e.g., "good", "bad", "positive"/"negative" as quality ratings, "buy", "sell", "hold", "healthy", "constructive", "strong", "weak", "favorable", "mediocre", "stellar"). All software outputs, tool descriptions, and UI explainers must state only verified mathematical facts, ratios, distributions, boundaries, and empirical frequencies. Conversational or downstream LLM layers synthesizing these verified facts with macro, micro, company-specific, and global context are explicitly permitted to offer `buy`/`sell`/`hold` recommendations, fallback-vs-breakout probabilities, and risk/reward evaluations backed by cited evidence.
+- Rationale: keep deterministic software measurement purely empirical and free from subjective bias while allowing LLM reasoning layers to combine verified facts with broader macro/micro context for user decision support.
+- Verification: review engine/API output schemas, tool metadata, UI glossary hints, and tests for absence of qualitative adjectives, price targets, or categorical decision labels.
+- Related: `AGENTS.md`, `docs/architecture.md`, `docs/roadmap.md`, `src/market_structure_evidence_engine/mcp_server.py`
 
 ### PRJ-002 — Incremental, modular development
 

@@ -2,7 +2,7 @@
 
 Status: living
 Created: 2026-10-21
-Last reviewed: 2026-10-21
+Last reviewed: 2026-12-01
 Update trigger: OHLC candle features or pattern definitions change.
 Source of truth for: price-derived candle anatomy and contextual pattern labels.
 Does not own: interaction episodes, volume methods, or trade interpretations.
@@ -54,6 +54,26 @@ reversal, a valid support/resistance level, or a trade decision. Any
 context-dependent label may use only data available at the labeled candle's
 timestamp. Preserve the underlying ratios and any ambiguity flags so a
 downstream consumer can inspect the basis.
+
+## Extended Candle, Compression & Streak Features (`candles_compression` group)
+
+Implemented in `calculations/candles.py` and exposed via `query_market_metrics`:
+
+- **`candle_anatomy` (`candle-anatomy-v2`)**:
+  - `gap_pct`: `((open_t - close_{t-1}) / close_{t-1}) * 100` (`null` on bar 0 or `close_{t-1} <= 0`).
+  - `gap_filled`: `True` if an upward gap has `low_t <= close_{t-1}` or a downward gap has `high_t >= close_{t-1}`.
+  - `range_atr_ratio`: `TR_t / ATR_{t-1}` (`null` when prior Wilder ATR is `null` or zero, e.g. flat NAV bars).
+  - `wick_asymmetry`: `(lower_wick - upper_wick) / range` in `[-1, 1]` (`null` when `range == 0`).
+- **`inside_bars` (`inside-bars-v1`)**:
+  - Bar `t` is an inside bar when `high_t <= high_{t-1}` and `low_t >= low_{t-1}`.
+  - Reports `is_latest_inside`, `inside_bar_count` over trailing `lookback` (default `20`), and `consecutive_inside_bars`.
+- **`narrow_range` (`narrow-range-v1`)**:
+  - `nr_windows` (default `[4, 7]`): `nr_k = True` when `range_t == min(range_{t-k+1..t})` and `range_t > 0`.
+  - Flat zero-range NAV series return `False` and `undefined_reason="zero_range_bar"`.
+- **`price_streaks` (`price-streaks-v1`)**:
+  - `hh_hl_streak`: consecutive bars with `high_t > high_{t-1}` and `low_t > low_{t-1}`.
+  - `lh_ll_streak`: consecutive bars with `high_t < high_{t-1}` and `low_t < low_{t-1}`.
+  - `up_close_streak` / `down_close_streak`: consecutive bars with `close_t > close_{t-1}` / `close_t < close_{t-1}`.
 
 ## Interpretation limits
 

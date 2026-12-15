@@ -37,7 +37,9 @@ No Docker or administrator access is required for the local setup:
 2. Run `start-both.bat`. It opens one window per product and supervises each
    process; an abnormal exit is retried with a 2-to-30-second backoff.
 3. Open the Portfolio dashboard at <http://127.0.0.1:8766>. Connect an MCP
-   client to the Structure endpoint at <http://127.0.0.1:8765/mcp>.
+   client to the Structure endpoint at <http://127.0.0.1:8765/mcp> (set
+   `PORTFOLIO_API_URL=http://127.0.0.1:8766` when using HTTP portfolio delegation,
+   and `MSEE_BARS_DB_PATH` for an explicit bar-store cache path).
 
 `start-structure.bat` and `start-portfolio.bat` run either product alone. The
 four batch files can be copied to another folder on this computer: their default

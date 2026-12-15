@@ -2,7 +2,7 @@
 
 Status: living
 Created: 2026-10-18
-Last reviewed: 2026-10-21
+Last reviewed: 2026-12-01
 Update trigger: a metric or derived output field is proposed, implemented, changed, or retired.
 Source of truth for: how each emitted value is calculated and what it can support.
 Does not own: a downstream trade decision or recommendation.
@@ -37,7 +37,11 @@ Each method entry records:
   prior-bar ATR zones, configurable periods/multipliers, episode grouping,
   boundary observations, and remaining method questions.
 - [Candle morphology](candle-morphology.md):
-  raw wick/body/range measures and the requirements for future pattern labels.
+  raw wick/body/range measures, gap/ATR ratios, compression flags, and price streaks.
+- [Technical indicators, range extrema, and volume activity proxies](indicators-and-activity.md):
+  composable `price_trend`, `momentum_volatility`, `activity_volume`, `relative_cross_asset`, breakout, and macro cycle methods.
+- [Conditional excursions, cross-market parity, and payoff ladder](excursions-parity-payoff.md):
+  de-clustered MFE/MAE, First-Hit Race, landed commodity parity, Chandelier trailing stop, and SL-L buffer methods.
 
 ## Intended evidence catalog
 

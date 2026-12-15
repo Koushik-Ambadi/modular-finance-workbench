@@ -3,7 +3,7 @@
 Status: living implementation and methodology index; method fields must be
 completed before code emits them.
 Created: 2026-11-07
-Updated: 2026-11-16
+Updated: 2026-12-01
 Update trigger: a metric is defined, implemented, evaluated, changed, or retired.
 Source of truth for: structure-evidence families, trust claims, failure modes,
 and method lifecycle.
@@ -31,8 +31,8 @@ arbitrary confidence scalar.
 | Geometry/zone | Exact user anchor points; timestamped line/band bounds; zone width and width/ATR; boundary slope; channel width; regression residual dispersion/fit diagnostics where applicable | Show where the structure lies over time and how much tolerance/fit error surrounds it; enable normalized cross-window comparisons. | Implemented and verified (`multi-geometry-evidence-v1`): horizontal ATR zone, 2-point trendline, parallel channel, OLS linear regression channel, and fixed price zones. |
 | ATR/volatility | Wilder ATR, ATR percent, realized return volatility over named window; optional range-based estimators after comparison | Provide local movement scale to interpret distances/excursions and distinguish raw price units from volatility-normalized units. | Implemented and verified (`sr-zone-atr-wilder-v1`). Pre-event ATR strictly used to prevent look-ahead bias. |
 | Interactions | Episode count; candles/bars and elapsed duration per episode; approach from above/below/inside; touch/wick/body distinctions; time between episodes; gap/time away; near-boundary distance | Describe how often and from which side price meets the supplied geometry, how long events last, and how interactions are spaced. | Implemented and verified (`sr-interaction-episode-v1`). Episode grouping and gap metrics fully tested. |
-| Reaction path | Favorable/adverse excursion in price, percent, and pre-event ATR units; time/bars to excursion; directional reaction returns at 1, 3, 5 bars; favorable bounce ratio | Quantify observed movement after an interaction and how long the movement took, without labeling it a good or bad reaction. | Implemented and verified (`reaction-excursion-v1`). Uses fixed forward horizons (1, 3, 5 bars) with pre-event ATR normalization. Censored at series end. |
-| Boundary crossing | Wick penetration vs closing breach; run lengths of consecutive breaches; false breakout count (cross and return within 1-3 bars); hold rate | Separate a wick probe from a confirmed close beyond boundary, so downstream can inspect each stage. | Implemented and verified. Hold rate = `(touches - close_breaches) / touches`. |
+| Reaction path | Directional excursion in price, percent, and pre-event ATR units; directional reaction returns at configurable horizons (default 1, 3, 5, 10, 20 bars); `gt_zero_reaction_ratio_3b`; `multi_horizon_bounce_rate`; de-clustered conditional MFE/MAE & First-Hit Race | Quantify observed movement after an interaction or conditional trigger without qualitative labels. | Implemented and verified (`reaction-excursion-v2`, `conditional-excursion-mfe-mae-v1`). Uses pre-event ATR normalization and explicit tail censoring. |
+| Boundary crossing | Wick penetration vs closing breach; run lengths of consecutive breaches; false breakout count (cross and return within 1-3 bars); `hold_rate`; `rejection_rate`; `breach_follow_through_rate` | Separate a wick probe from a closing breach and measure follow-through vs reversal frequency. | Implemented and verified. `hold_rate = (touches - close_breaches) / touches`; `breach_follow_through_rate = 1 - false_breakouts / close_breaches`. |
 | Candle behavior | Body, range, upper/lower wick, body/wick ratios, close location, rejection wick ratio | Show the candle shapes and rejection defense observed at the event without hiding raw anatomy in a label. | Implemented and verified (`candle-morphology-v1`). Rejection wick ratio captures lower wick for support, upper wick for resistance. |
 | Volume/activity | Raw volume, volume vs trailing 20-bar baseline at touch, breach, and latest bar | Show observed activity and whether it differs from the trailing baseline at an event. | Implemented and verified. Baseline uses up to 20 prior completed candles. |
 | Trajectory (Strengthening vs Weakening) | Reaction return delta, rejection wick delta, test gap delta, penetration depth delta | Compare recent interactions against historical interactions to provide mathematical facts on whether defense is expanding or decaying. | Implemented and verified (`trajectory-evidence-v1`). Outputs signed differences; requires >= 3 touches. |
@@ -52,16 +52,23 @@ arbitrary confidence scalar.
   5. `ZoneStructure`: Constant horizontal band $[P_{low}, P_{high}]$, midpoint $(P_{low} + P_{high}) / 2$, width $P_{high} - P_{low}$.
 - **Input Constraints**: Timezone-aware timestamps, chronological order, non-zero bar count.
 
-### Method: `reaction-excursion-v1`
+### Method: `reaction-excursion-v2`
 - **Equation**:
-  For touch bar $i$ and horizon $h \in \{1, 3, 5\}$:
+  For touch bar $i$ and horizon $h \in \text{horizons}$ (default $\{1, 3, 5, 10, 20\}$):
   $$\Delta P_h = C_{i+h} - C_i$$
   $$\text{Return}_h = \frac{\Delta P_h}{C_i} \times 100\%$$
-  $$\text{Directional Return} = \begin{cases} +\text{Return}_h & \text{if Support} \\ -\text{Return}_h & \text{if Resistance} \end{cases}$$
+  $$\text{Directional Return} = \begin{cases} +\text{Return}_h & \text{if Support or Inside Two-Way} \\ -\text{Return}_h & \text{if Resistance} \end{cases}$$
   $$\text{ATR Excursion} = \frac{\Delta P_h}{\text{ATR}_{i-1}}$$
 - **Normalization**: Pre-event ATR ($\text{ATR}_{i-1}$) is strictly used to eliminate look-ahead bias.
 - **Censoring**: If $i + h \ge N$, return is recorded as `None` (censored due to series termination).
-- **Favorable Bounce Ratio**: Fraction of valid touch reactions with positive 3-bar directional return.
+- **`gt_zero_reaction_ratio_3b`**: Fraction of valid touch reactions with 3-bar directional return $> 0$ (replaces legacy `favorable_bounce_ratio` per `PRJ-001`).
+- **`rejection_rate`**: Fraction of touches with `rejection_wick_ratio >= wick_threshold` (default `0.35`) and close not breaching boundary.
+- **`multi_horizon_bounce_rate`**: Fraction of uncensored touches at horizon $h$ with directional excursion $\ge \text{min\_atr\_mult} \times \text{ATR}_{i-1}$.
+- **`breach_follow_through_rate`**: $1 - \frac{\text{false\_breakout\_count}}{\text{close\_breach\_count}}$ (`null` when `close_breach_count == 0`).
+
+### Additional Authoritative Metric Records (2026-12-01)
+- **[`indicators-and-activity.md`](indicators-and-activity.md)**: `price_trend` (`sma`, `ema`, `ma_alignment`, `returns`, `range_percentiles`, `extrema_windows`, `swing_levels`, `time_in_band`), `momentum_volatility` (`rsi`, `atr`, `realized_vol`, `bollinger`, `macd`, `adx`, `compression_ratio`), `activity_volume` (`volume_guards`, `volume_ratio`, `volume_zscore`, `turnover`, `up_down_volume_ratio`, `obv_slope`, `rolling_vwap`, `avwap`, `vap_poc`, `amihud_illiquidity`, `absorption_ratio`), `relative_cross_asset`, breakout, and macro cycle methods.
+- **[`excursions-parity-payoff.md`](excursions-parity-payoff.md)**: `conditional-excursion-mfe-mae-v1` (de-clustered MFE/MAE & First-Hit Race), `cross-market-commodity-parity-v1`, and `position-payoff-ladder-v1` (Chandelier ATR stop & tick-aligned SL-L buffer).
 
 ### Method: `trajectory-evidence-v1`
 - **Equation**:
